@@ -1,0 +1,38 @@
+#!/bin/bash
+# meera-hook — thin Claude Code hook client
+# Reads hook JSON from stdin, POSTs to meerad, falls back to meera.py
+# Must ALWAYS exit 0 with NO stdout.
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+    SOURCE="$(readlink "$SOURCE")"
+    [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+MEERA_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+TOKEN_FILE="$HOME/.meera/token"
+DAEMON_URL="http://127.0.0.1:7777/hook"
+
+# Buffer stdin first (so fallback still has the full JSON)
+HOOK_JSON="$(cat)"
+
+# Read auth token
+TOKEN=""
+if [ -f "$TOKEN_FILE" ]; then
+    TOKEN="$(cat "$TOKEN_FILE")"
+fi
+
+# Try POST to daemon (0.3s max, fail silently)
+if [ -n "$TOKEN" ]; then
+    if curl -s -o /dev/null --max-time 0.3 \
+         -X POST "$DAEMON_URL" \
+         -H "Content-Type: application/json" \
+         -H "X-Meera-Token: $TOKEN" \
+         -d "$HOOK_JSON" 2>/dev/null; then
+        exit 0
+    fi
+fi
+
+# Fallback: pipe to meera.py directly (current behavior)
+echo "$HOOK_JSON" | "$MEERA_DIR/meera.py" >/dev/null 2>&1
+exit 0

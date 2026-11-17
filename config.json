@@ -1,0 +1,56 @@
+{
+  "mode": "both",
+  "visual_hold_s": 3,
+  "voice": "Veena",
+  "name": "Master",
+  "gain": 3.0,
+  "rate": 195,
+  "speech_volume": 30,
+  "duck_percent": 15,
+  "engine": "edge",
+  "edge_voice": "en-IN-NeerjaExpressiveNeural",
+  "edge_rate": "+10%",
+  "head_pitch": "+0Hz",
+  "head_rate": "+10%",
+  "sfx": {
+    "greeting": "sfx/B_cinematic_hit.wav",
+    "stop": "sfx/C_digital_system.wav",
+    "permission": "sfx/A_sage_notice.wav",
+    "plan": "sfx/D_plan_ready.wav",
+    "compact": "sfx/E_compacting.wav",
+    "default": "sfx/B_cinematic_hit.wav"
+  },
+  "intro_gain": 0.15,
+  "intro_offset_ms": 150,
+  "preset": "sage",
+  "robot_mix": 0.6,
+  "repeat_window_s": 60,
+  "permission_lines": [
+    "{name}, {project} requires your approval.",
+    "{name}, {project} is waiting for your permission.",
+    "{name}, {project} needs your decision.",
+    "{name}, your approval is needed in {project}.",
+    "{name}, {project} is asking for access.",
+    "{name}, {project} awaits your command.",
+    "{name}, a request from {project}.",
+    "{name}, {project} cannot proceed without you."
+  ],
+  "permission_repeat_lines": [
+    "{project} again, {name}.",
+    "Another request, {name}.",
+    "{project} needs you once more.",
+    "One more, {name}."
+  ],
+  "stop_lines": [
+    "{name}, {project} has completed a task.",
+    "{name}, {project} has finished.",
+    "{name}, {project} is done.",
+    "Task complete in {project}, {name}."
+  ],
+  "plan_lines": [
+    "{name}, {project} has prepared a plan.",
+    "{name}, {project} has a plan for you.",
+    "A plan awaits in {project}, {name}.",
+    "{name}, {project} seeks your direction."
+  ]
+}

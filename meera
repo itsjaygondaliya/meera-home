@@ -1,0 +1,247 @@
+#!/bin/bash
+# MEERA CLI wrapper
+# Resolve this script's real location (works through symlinks)
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+MEERA_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+MEERA_PY="$MEERA_DIR/meera.py"
+PLIST="$HOME/Library/LaunchAgents/com.meera.meerad.plist"
+ISLAND_PLIST="$HOME/Library/LaunchAgents/com.meera.island.plist"
+DAEMON_LOG="$MEERA_DIR/meerad.log"
+TOKEN_FILE="$HOME/.meera/token"
+ISLAND_DIR="$MEERA_DIR/island"
+ISLAND_APP="$ISLAND_DIR/MeeraIsland.app"
+ISLAND_BIN="$ISLAND_DIR/.build/release/MeeraIsland"
+
+island_stop() {
+  launchctl unload "$ISLAND_PLIST" 2>/dev/null
+  rm -f "$ISLAND_PLIST"
+  pkill -f "MeeraIsland.app/Contents/MacOS/MeeraIsland" 2>/dev/null
+  return 0
+}
+
+# Start the island and keep it running across logins.
+island_start() {
+  if [ ! -d "$ISLAND_APP" ]; then
+    bash "$ISLAND_DIR/build.sh" || return 1
+  fi
+  launchctl unload "$ISLAND_PLIST" 2>/dev/null
+  pkill -f "MeeraIsland.app/Contents/MacOS/MeeraIsland" 2>/dev/null
+  mkdir -p "$HOME/Library/LaunchAgents"
+  cat > "$ISLAND_PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.meera.island</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>$ISLAND_APP/Contents/MacOS/MeeraIsland</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+</dict>
+</plist>
+EOF
+  launchctl load "$ISLAND_PLIST"
+}
+
+case "${1:-}" in
+  "")
+    exec "$MEERA_PY" --greet
+    ;;
+  mute)
+    exec "$MEERA_PY" --mute
+    ;;
+  unmute)
+    exec "$MEERA_PY" --unmute
+    ;;
+  restore)
+    exec "$MEERA_PY" --restore
+    ;;
+  cache-clear)
+    exec "$MEERA_PY" --clear-cache
+    ;;
+  say)
+    shift
+    if [ "$1" = "--sfx" ]; then
+      event="$2"
+      shift 2
+      exec "$MEERA_PY" --say --sfx "$event" "$*"
+    else
+      exec "$MEERA_PY" --say "$*"
+    fi
+    ;;
+  mode)
+    case "${2:-}" in
+      "")
+        echo "Mode: $("$MEERA_PY" --get-mode)"
+        echo "Change with: meera mode [voice|visual|both]"
+        ;;
+      voice|visual|both)
+        "$MEERA_PY" --set-mode "$2" || exit 1
+        if [ "$2" = "voice" ]; then
+          island_stop
+        else
+          island_start || { echo "Could not start the island (see above)."; exit 1; }
+        fi
+        case "$2" in
+          voice)  echo "Mode: voice — spoken notifications only." ;;
+          visual) echo "Mode: visual — on-screen island only, no speech." ;;
+          both)   echo "Mode: both — island and spoken notifications." ;;
+        esac
+        ;;
+      *)
+        echo "Usage: meera mode [voice|visual|both]"
+        exit 1
+        ;;
+    esac
+    ;;
+  name)
+    if [ -z "${2:-}" ]; then
+      echo "Usage: meera name <how MEERA should address you>"
+      exit 1
+    fi
+    shift
+    "$MEERA_PY" --set-name "$*"
+    "$MEERA_PY" --clear-cache >/dev/null
+    echo "MEERA will call you: $*"
+    ;;
+  status)
+    echo "Mode: $("$MEERA_PY" --get-mode)"
+    TOKEN=""
+    if [ -f "$TOKEN_FILE" ]; then
+      TOKEN="$(cat "$TOKEN_FILE")"
+    fi
+    if [ -z "$TOKEN" ]; then
+      echo "Daemon not configured (no token file)."
+      exit 1
+    fi
+
+    RESPONSE=$(curl -s --max-time 2 \
+      -H "X-Meera-Token: $TOKEN" \
+      "http://127.0.0.1:7777/sessions" 2>/dev/null)
+
+    if [ $? -ne 0 ] || [ -z "$RESPONSE" ]; then
+      echo "Daemon is not running."
+      exit 1
+    fi
+
+    echo "$RESPONSE" | python3 -c "
+import sys, json, time
+sessions = json.load(sys.stdin)
+if not sessions:
+    print('No active sessions.')
+    sys.exit(0)
+now = time.time()
+print(f\"{'PROJECT':<20} {'STATE':<12} {'DETAIL':<30} {'SINCE':<10}\")
+print('-' * 72)
+for s in sessions:
+    project = s.get('project', '?')[:19]
+    state = s.get('state', '?')
+    detail = s.get('detail', '')[:29]
+    elapsed = now - s.get('last_event_time', now)
+    if elapsed < 60:
+        since = f'{int(elapsed)}s ago'
+    elif elapsed < 3600:
+        since = f'{int(elapsed/60)}m ago'
+    else:
+        since = f'{int(elapsed/3600)}h ago'
+    print(f'{project:<20} {state:<12} {detail:<30} {since:<10}')
+"
+    ;;
+  daemon)
+    case "${2:-}" in
+      start)
+        if launchctl list 2>/dev/null | grep -q com.meera.meerad; then
+          echo "Daemon already loaded."
+        else
+          launchctl load "$PLIST" 2>/dev/null
+          echo "Daemon started."
+        fi
+        ;;
+      stop)
+        launchctl unload "$PLIST" 2>/dev/null
+        echo "Daemon stopped."
+        ;;
+      restart)
+        launchctl unload "$PLIST" 2>/dev/null
+        sleep 1
+        launchctl load "$PLIST" 2>/dev/null
+        echo "Daemon restarted."
+        ;;
+      logs)
+        exec tail -f "$DAEMON_LOG"
+        ;;
+      *)
+        echo "Usage: meera daemon [start|stop|restart|logs]"
+        exit 1
+        ;;
+    esac
+    ;;
+  island)
+    case "${2:-}" in
+      start)
+        island_start && echo "Island started."
+        ;;
+      stop)
+        island_stop
+        echo "Island stopped."
+        ;;
+      restart)
+        island_start && echo "Island restarted."
+        ;;
+      build)
+        bash "$ISLAND_DIR/build.sh"
+        ;;
+      demo)
+        if [ ! -f "$ISLAND_BIN" ]; then
+          echo "Island not built. Run: meera island build"
+          exit 1
+        fi
+        echo "Running island in demo mode (10s, --debug)..."
+        exec "$ISLAND_BIN" --demo --debug
+        ;;
+      hide)
+        pkill -USR1 -f MeeraIsland 2>/dev/null
+        echo "Island hidden."
+        ;;
+      *)
+        echo "Usage: meera island [start|stop|restart|build|demo|hide]"
+        exit 1
+        ;;
+    esac
+    ;;
+  help|-h|--help)
+    cat <<EOF
+MEERA - voice and on-screen notifier for AI coding agents
+
+  meera                       greet (quick sound check)
+  meera mode                  show the current mode
+  meera mode voice            spoken notifications only
+  meera mode visual           on-screen island only
+  meera mode both             island + speech
+  meera name <name>           how MEERA addresses you
+  meera status                list active sessions
+  meera say [--sfx EVENT] "text"
+  meera mute | unmute
+  meera restore               put volume/media back after a crash
+  meera cache-clear
+  meera daemon start|stop|restart|logs
+  meera island start|stop|restart|build|demo|hide
+EOF
+    ;;
+  *)
+    echo "Unknown command. Run: meera help"
+    exit 1
+    ;;
+esac
