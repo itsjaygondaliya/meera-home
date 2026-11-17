@@ -1,0 +1,7 @@
+*.cmd text eol=crlf
+*.sh text eol=lf
+*.py text eol=lf
+meera text eol=lf
+meera-hook text eol=lf
+meera-codex-notify text eol=lf
+*.wav binary

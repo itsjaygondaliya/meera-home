@@ -6,11 +6,11 @@ When you run several Claude Code or Codex sessions across different projects, ME
 
 | Mode | What you get |
 |------|--------------|
-| `voice` | A spoken line: *"Master, my-app has finished."* Your music pauses and resumes around it. |
+| `voice` | A spoken line: *"Master, my-app has finished."* |
 | `visual` | A small "island" at the top of the screen listing every session and its state. Silent. |
 | `both` | The island and the voice together. |
 
-macOS only. Everything runs locally on your Mac; the only network call is the optional neural voice (Microsoft Edge TTS).
+Works on **macOS** and **Windows**. Everything runs locally on your computer; the only network call is the optional neural voice (Microsoft Edge TTS).
 
 ## Quick start: let your agent do it
 
@@ -22,7 +22,7 @@ Set up MEERA for me from https://github.com/itsjaygondaliya/meera-home — clone
 
 The agent asks which mode you want and what MEERA should call you, runs the installer, and checks that it works.
 
-## Quick start: by hand
+## Quick start: by hand (macOS)
 
 ```bash
 git clone https://github.com/itsjaygondaliya/meera-home.git ~/meera-home
@@ -48,14 +48,41 @@ The installer asks which mode you want. Or pass everything up front:
 
 Restart any agent sessions that were already open, then try `meera` in a new terminal.
 
-### Requirements
+### macOS requirements
 
-- macOS, `python3`
+- `python3`
 - `visual` / `both`: macOS 14+ and the Swift toolchain (`xcode-select --install`). The island is built on your machine.
 - `voice` / `both`, all optional — MEERA degrades gracefully without them:
   - `edge-tts` for the neural voice (otherwise the built-in macOS voice)
   - `ffmpeg` for sound effects and the voice preset
   - `nowplaying-cli` to pause your music (otherwise the volume is lowered)
+
+## Quick start: by hand (Windows)
+
+In PowerShell or Command Prompt:
+
+```bash
+git clone https://github.com/itsjaygondaliya/meera-home.git %USERPROFILE%\meera-home
+```
+
+```bash
+python %USERPROFILE%\meera-home\install_windows.py
+```
+
+(In PowerShell write `$HOME\meera-home` instead of `%USERPROFILE%\meera-home`.)
+
+It takes the same options as the macOS installer (`--mode`, `--name`, `--codex`, `--no-claude`, `--install-deps`). Open a new terminal afterwards and try `meera`.
+
+### Windows requirements
+
+- Python 3.8+ from [python.org](https://www.python.org/downloads/) (tick "Add python.exe to PATH"; the default install includes tkinter, which the island uses)
+- Optional: `edge-tts` for the neural voice (otherwise the built-in Windows voice) and `ffmpeg` for sound effects (`winget install Gyan.FFmpeg`)
+
+### What is different on Windows
+
+- The island is a simpler always-on-top strip (hover or click to expand, drag to move, right-click to quit) rather than the animated macOS island.
+- MEERA does not pause your music or change the system volume while speaking. Set `windows_volume` (0-100) in your config to make her quieter.
+- `meera island build|hide` and `meera restore` do not apply.
 
 ## Changing mode later
 
@@ -121,6 +148,7 @@ Defaults live in [config.json](config.json). Put your own overrides in `~/.meera
 | `stop_lines`, `permission_lines`, `plan_lines` | The sentences MEERA picks from. `{name}` and `{project}` are filled in |
 | `repeat_window_s` | Within this many seconds, repeat permission requests use the shorter `permission_repeat_lines` |
 | `visual_hold_s` | Seconds the island stays expanded for a notification in `visual` mode |
+| `windows_volume`, `windows_voice`, `windows_rate` | Windows only: speech loudness (0-100), built-in voice name, and its speed (-10 to 10) |
 
 Run `meera cache-clear` after changing voice settings.
 
@@ -136,7 +164,8 @@ Codex notify ──────┘                          │
 - **`meera-hook`** is registered for Claude Code's hook events and forwards each one to the daemon. If the daemon is down it speaks directly, so you are never left without a notification.
 - **`meerad.py`** keeps the list of sessions, queues speech so two projects never talk over each other, and streams updates to the island. It listens on localhost only and requires a token stored in `~/.meera/token`.
 - **`meera.py`** renders the line (cached, so repeats are instant), pauses your music, speaks, and restores volume and playback — also after a crash (`meera restore`).
-- **`island/`** is a small SwiftUI app that shows the sessions.
+- **`island/`** is a small SwiftUI app that shows the sessions on macOS; **`meera_island.py`** does the same on Windows.
+- On Windows, **`meera_hook.py`** replaces `meera-hook`, **`meera_cli.py`** is the `meera` command, and the daemon and island start at sign-in through the per-user Run registry key.
 
 Logs: `meera.log` and `meerad.log` in the repo folder.
 
@@ -149,6 +178,8 @@ cd ~/meera-home && git pull && ./install.sh --mode "$(./meera.py --get-mode)"
 ```bash
 ~/meera-home/uninstall.sh
 ```
+
+On Windows, update with `git pull` followed by `python install_windows.py --mode <your mode>`, and remove with `python install_windows.py --uninstall`.
 
 Uninstall removes the hooks, the background services and the `meera` command. Your settings stay in `~/.meera`.
 

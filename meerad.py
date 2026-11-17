@@ -39,6 +39,7 @@ BIND_PORT = 7777
 MEERA_STATE_DIR = os.path.expanduser("~/.meera")
 TOKEN_PATH = os.path.join(MEERA_STATE_DIR, "token")
 SESSIONS_PATH = os.path.join(MEERA_STATE_DIR, "sessions.json")
+PID_PATH = os.path.join(MEERA_STATE_DIR, "meerad.pid")
 STALE_TIMEOUT = 7200        # 2 hours
 CLEANUP_INTERVAL = 600      # 10 minutes
 SPEECH_DEDUPE_S = 10        # skip speech if same session+event within this window
@@ -56,8 +57,11 @@ def daemon_log(message):
         f"{datetime.now().microsecond // 1000:03d}"
     line = f"[{timestamp}] {message}\n"
     with _log_lock:
-        with open(LOG_PATH, "a") as f:
-            f.write(line)
+        try:
+            with open(LOG_PATH, "a", encoding="utf-8", errors="replace") as f:
+                f.write(line)
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -576,6 +580,11 @@ def log_diagnostics():
 # ---------------------------------------------------------------------------
 def main():
     token = ensure_token()
+    try:
+        with open(PID_PATH, "w") as f:
+            f.write(str(os.getpid()))
+    except OSError:
+        pass
 
     daemon_log("=" * 60)
     daemon_log(f"meerad starting on {BIND_HOST}:{BIND_PORT}")

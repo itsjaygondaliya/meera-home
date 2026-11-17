@@ -41,7 +41,7 @@ warn() { printf '  ! %s\n' "$1"; }
 ok() { printf '  ✓ %s\n' "$1"; }
 
 if [ "$(uname)" != "Darwin" ]; then
-  echo "MEERA only runs on macOS."
+  echo "This installer is for macOS. On Windows run: python install_windows.py"
   exit 1
 fi
 
