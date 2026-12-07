@@ -116,6 +116,19 @@ case "${1:-}" in
     "$MEERA_PY" --clear-cache >/dev/null
     echo "MEERA will call you: $*"
     ;;
+  dashboard)
+    if [ ! -f "$TOKEN_FILE" ]; then
+      echo "Daemon not configured yet. Run: meera daemon start"
+      exit 1
+    fi
+    if ! curl -s --max-time 2 http://127.0.0.1:7777/health >/dev/null 2>&1; then
+      echo "Daemon is not running. Run: meera daemon start"
+      exit 1
+    fi
+    # The token goes in the URL fragment, which is never sent to a server.
+    open "http://127.0.0.1:7777/dashboard#t=$(cat "$TOKEN_FILE")"
+    echo "Dashboard opened in your browser."
+    ;;
   status)
     echo "Mode: $("$MEERA_PY" --get-mode)"
     TOKEN=""
@@ -232,6 +245,7 @@ MEERA - voice and on-screen notifier for AI coding agents
   meera mode both             island + speech
   meera name <name>           how MEERA addresses you
   meera status                list active sessions
+  meera dashboard             open the history of everything MEERA reported
   meera say [--sfx EVENT] "text"
   meera mute | unmute
   meera restore               put volume/media back after a crash

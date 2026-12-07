@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MEERA history</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --line: #e4e2dc; --text: #1c1b19;
+    --muted: #6d6a63; --accent: #5b4bd6; --accent-soft: #ecebfb;
+    --stop: #1f9d57; --permission: #d98200; --plan: #7a55e0; --compact: #7b8088;
+    --code-bg: #f1efe9; --new: #e0483d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131316; --panel: #1c1c21; --line: #2e2e36; --text: #ececf0;
+      --muted: #9a99a3; --accent: #9d92ff; --accent-soft: #29264a;
+      --stop: #3ddc84; --permission: #ffb020; --plan: #b98cff; --compact: #9aa0a6;
+      --code-bg: #24242b; --new: #ff6b61;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, "Segoe UI", system-ui, Roboto, sans-serif;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 28px 16px 80px; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: 0.04em; }
+  .sub { color: var(--muted); }
+  .status { margin-left: auto; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--compact); display: inline-block; flex: none; }
+  .dot.on { background: var(--stop); }
+  .dot.off { background: var(--new); }
+
+  .sessions { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 6px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 999px; font-size: 13px;
+  }
+  .chip small { color: var(--muted); }
+
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 18px 0 8px; }
+  input[type=search], select, button {
+    font: inherit; color: var(--text); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+  }
+  input[type=search] { flex: 1 1 200px; min-width: 0; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filters button { border-radius: 999px; padding: 5px 12px; font-size: 13px; }
+  .filters button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+  h2.day { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 26px 0 8px; font-weight: 600; }
+  .item { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; overflow: hidden; }
+  .item.unread { border-left: 3px solid var(--new); }
+  .head {
+    display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: start;
+    width: 100%; text-align: left; border: 0; border-radius: 0; background: none; padding: 12px 14px;
+  }
+  .time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; padding-top: 2px; }
+  .title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .project { font-weight: 600; }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; color: #fff; white-space: nowrap; }
+  .badge.stop { background: var(--stop); } .badge.permission { background: var(--permission); }
+  .badge.plan { background: var(--plan); } .badge.compact { background: var(--compact); }
+  @media (prefers-color-scheme: dark) { .badge { color: #111; } }
+  .tag { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
+  .said { color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+  .meta { color: var(--muted); font-size: 12px; white-space: nowrap; padding-top: 3px; }
+  .body { border-top: 1px solid var(--line); padding: 14px 14px 16px 80px; }
+  .body h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 14px 0 6px; font-weight: 600; }
+  .body h3:first-child { margin-top: 0; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: inherit; }
+  .text.box { background: var(--code-bg); border-radius: 8px; padding: 10px 12px; max-height: 420px; overflow: auto; }
+  .text.mono { font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  ol.actions { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
+  ol.actions li { display: grid; grid-template-columns: 62px 96px 1fr; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+  ol.actions li:last-child { border-bottom: 0; }
+  ol.actions .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+  ol.actions .tool { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ol.actions .d { overflow-wrap: anywhere; color: var(--muted); }
+  .none { color: var(--muted); font-style: italic; }
+  .empty { text-align: center; color: var(--muted); padding: 60px 10px; }
+  .empty code { background: var(--code-bg); padding: 2px 6px; border-radius: 5px; }
+  @media (max-width: 600px) {
+    .head { grid-template-columns: 46px 1fr; } .meta { display: none; }
+    .body { padding-left: 14px; }
+    ol.actions li { grid-template-columns: 56px 1fr; } ol.actions .d { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>MEERA</h1>
+    <span class="sub">What your sessions reported</span>
+    <span class="status"><span class="dot" id="conn-dot"></span><span id="conn-text">connecting</span></span>
+  </header>
+
+  <div class="sessions" id="sessions"></div>
+
+  <div class="toolbar">
+    <input type="search" id="search" placeholder="Search project, message, chat or action" aria-label="Search history">
+    <select id="project" aria-label="Project"><option value="">All projects</option></select>
+    <button id="mark-read" type="button">Mark all read</button>
+  </div>
+  <div class="filters" id="filters"></div>
+
+  <div id="list"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var EVENTS = {
+    stop: "Finished",
+    permission: "Needs approval",
+    plan: "Plan ready",
+    compact: "Compacting"
+  };
+  var FALLBACK = {
+    stop: "finished a task.",
+    permission: "asked for your approval.",
+    plan: "prepared a plan.",
+    compact: "is compacting its memory."
+  };
+
+  function store(key, value) {
+    try {
+      if (value === undefined) return localStorage.getItem(key);
+      localStorage.setItem(key, value);
+    } catch (e) { return null; }
+  }
+
+  // The token arrives in the URL fragment (never sent to a server), is kept
+  // for later visits and removed from the address bar.
+  var token = "";
+  var m = /[#&]t=([0-9a-f]+)/.exec(location.hash);
+  if (m) {
+    token = m[1];
+    store("meera-token", token);
+    history.replaceState(null, "", location.pathname);
+  } else {
+    token = store("meera-token") || "";
+  }
+
+  var state = {
+    entries: [], sessions: [], connected: false, loaded: false,
+    filter: "", project: "", query: "",
+    open: {},
+    read: {},
+    readBefore: Number(store("meera-read-before") || 0)
+  };
+  try { state.read = JSON.parse(store("meera-read") || "{}") || {}; } catch (e) { state.read = {}; }
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    for (var k in attrs || {}) {
+      if (k === "text") node.textContent = attrs[k];
+      else if (k === "class") node.className = attrs[k];
+      else node.setAttribute(k, attrs[k]);
+    }
+    (children || []).forEach(function (c) { if (c) node.appendChild(c); });
+    return node;
+  }
+
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function clock(ts, seconds) {
+    var d = new Date(ts * 1000);
+    return pad(d.getHours()) + ":" + pad(d.getMinutes()) + (seconds ? ":" + pad(d.getSeconds()) : "");
+  }
+  function dayLabel(ts) {
+    var d = new Date(ts * 1000), today = new Date(), y = new Date();
+    y.setDate(today.getDate() - 1);
+    if (d.toDateString() === today.toDateString()) return "Today";
+    if (d.toDateString() === y.toDateString()) return "Yesterday";
+    return d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  }
+  function ago(ts) {
+    var s = Math.max(0, Date.now() / 1000 - ts);
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.floor(s / 60) + " min ago";
+    if (s < 86400) return Math.floor(s / 3600) + " h ago";
+    return Math.floor(s / 86400) + " d ago";
+  }
+
+  function isUnread(e) { return e.time > state.readBefore && !state.read[e.id]; }
+  function saveRead() { store("meera-read", JSON.stringify(state.read)); }
+
+  function said(e) {
+    return e.text || ((e.project || "A session") + " " + (FALLBACK[e.event] || "reported."));
+  }
+
+  function matches(e) {
+    if (state.filter && e.event !== state.filter) return false;
+    if (state.project && e.project !== state.project) return false;
+    if (state.query) {
+      var hay = [e.project, e.text, e.prompt, e.reply, e.request,
+                 (e.actions || []).map(function (a) { return a.tool + " " + a.detail; }).join(" ")]
+                 .join(" ").toLowerCase();
+      if (hay.indexOf(state.query) === -1) return false;
+    }
+    return true;
+  }
+
+  function section(title, node) {
+    var frag = document.createDocumentFragment();
+    frag.appendChild(el("h3", { text: title }));
+    frag.appendChild(node);
+    return frag;
+  }
+
+  function details(e) {
+    var body = el("div", { class: "body" });
+    if (e.imported) {
+      body.appendChild(el("p", { class: "none", text:
+        "This notification was recovered from the old log. The chat and action list were not being saved yet." }));
+      return body;
+    }
+    body.appendChild(section("You asked",
+      e.prompt ? el("pre", { class: "text box", text: e.prompt })
+               : el("p", { class: "none", text: "Not captured (the task started before MEERA was listening)." })));
+
+    if (e.event === "stop") {
+      body.appendChild(section("Reply",
+        e.reply ? el("pre", { class: "text box", text: e.reply })
+                : el("p", { class: "none", text: "No reply text was found." })));
+    } else if (e.request) {
+      body.appendChild(section(e.event === "plan" ? "Plan" : "Waiting for approval of",
+        el("pre", { class: "text box" + (e.event === "permission" ? " mono" : ""), text: e.request })));
+    }
+
+    var actions = e.actions || [];
+    if (actions.length) {
+      var list = el("ol", { class: "actions" });
+      actions.forEach(function (a) {
+        list.appendChild(el("li", {}, [
+          el("span", { class: "t", text: clock(a.time, true) }),
+          el("span", { class: "tool", text: a.tool || "?", title: a.tool || "" }),
+          el("span", { class: "d", text: a.detail || "" })
+        ]));
+      });
+      body.appendChild(section("Actions (" + actions.length + ")", list));
+    } else {
+      body.appendChild(section("Actions", el("p", { class: "none", text: "No tool actions in this task." })));
+    }
+
+    if (e.cwd) body.appendChild(section("Folder", el("p", { class: "text mono", text: e.cwd })));
+    return body;
+  }
+
+  function renderList() {
+    var list = document.getElementById("list");
+    list.textContent = "";
+
+    if (!token) {
+      list.appendChild(el("div", { class: "empty" }, [
+        el("p", { text: "This page needs to be opened by MEERA so it can read your history." }),
+        el("p", {}, [document.createTextNode("Run "), el("code", { text: "meera dashboard" }),
+                     document.createTextNode(" in a terminal.")])
+      ]));
+      return;
+    }
+    if (!state.loaded) {
+      list.appendChild(el("div", { class: "empty", text:
+        state.connected ? "Loading" : "The MEERA daemon is not answering. Start it with: meera daemon start" }));
+      return;
+    }
+
+    var shown = state.entries.filter(matches);
+    if (!shown.length) {
+      list.appendChild(el("div", { class: "empty", text:
+        state.entries.length ? "Nothing matches these filters."
+                             : "No notifications yet. They appear here as your sessions finish or need you." }));
+      return;
+    }
+
+    var lastDay = "";
+    shown.forEach(function (e) {
+      var day = dayLabel(e.time);
+      if (day !== lastDay) { list.appendChild(el("h2", { class: "day", text: day })); lastDay = day; }
+
+      var unread = isUnread(e);
+      var open = !!state.open[e.id];
+      var head = el("button", { class: "head", type: "button", "aria-expanded": String(open) }, [
+        el("span", { class: "time", text: clock(e.time) }),
+        el("span", {}, [
+          el("span", { class: "title" }, [
+            el("span", { class: "project", text: e.project || "unknown project" }),
+            el("span", { class: "badge " + e.event, text: EVENTS[e.event] || e.event }),
+            e.spoken ? null : el("span", { class: "tag", text: "not voiced",
+              title: "MEERA did not say this aloud (muted, visual mode, or a repeat within seconds)" }),
+            unread ? el("span", { class: "tag", text: "new" }) : null
+          ]),
+          el("div", { class: "said", text: said(e) })
+        ]),
+        el("span", { class: "meta", text: ago(e.time) })
+      ]);
+      head.addEventListener("click", function () {
+        state.open[e.id] = !state.open[e.id];
+        if (!state.read[e.id]) { state.read[e.id] = 1; saveRead(); }
+        render();
+      });
+
+      var item = el("div", { class: "item" + (unread ? " unread" : "") }, [head]);
+      if (open) item.appendChild(details(e));
+      list.appendChild(item);
+    });
+  }
+
+  function renderChrome() {
+    var dot = document.getElementById("conn-dot");
+    dot.className = "dot " + (state.connected ? "on" : "off");
+    document.getElementById("conn-text").textContent = state.connected ? "live" : "daemon offline";
+
+    var box = document.getElementById("sessions");
+    box.textContent = "";
+    state.sessions.forEach(function (s) {
+      var st = s.state === "waiting" ? (String(s.detail).indexOf("plan") !== -1 ? "plan" : "permission")
+             : s.state === "done" ? "stop" : s.state === "compacting" ? "compact" : "";
+      var d = el("span", { class: "dot" });
+      if (st) d.style.background = "var(--" + st + ")";
+      else if (s.state === "working") d.style.background = "var(--accent)";
+      box.appendChild(el("span", { class: "chip" }, [
+        d, el("span", { text: s.project || "?" }),
+        el("small", { text: s.state === "waiting" ? "needs you" : s.state })
+      ]));
+    });
+
+    var filters = document.getElementById("filters");
+    filters.textContent = "";
+    [["", "All"]].concat(Object.keys(EVENTS).map(function (k) { return [k, EVENTS[k]]; }))
+      .forEach(function (pair) {
+        var count = pair[0] ? state.entries.filter(function (e) { return e.event === pair[0]; }).length
+                            : state.entries.length;
+        var b = el("button", { type: "button", "aria-pressed": String(state.filter === pair[0]),
+                               text: pair[1] + " " + count });
+        b.addEventListener("click", function () { state.filter = pair[0]; render(); });
+        filters.appendChild(b);
+      });
+
+    var select = document.getElementById("project");
+    var names = {};
+    state.entries.forEach(function (e) { if (e.project) names[e.project] = 1; });
+    var wanted = [""].concat(Object.keys(names).sort());
+    var have = Array.prototype.map.call(select.options, function (o) { return o.value; });
+    if (wanted.join("|") !== have.join("|")) {
+      select.textContent = "";
+      wanted.forEach(function (n) {
+        select.appendChild(el("option", { value: n, text: n || "All projects" }));
+      });
+      select.value = state.project;
+    }
+
+    var unread = state.entries.filter(isUnread).length;
+    document.title = (unread ? "(" + unread + ") " : "") + "MEERA history";
+    document.getElementById("mark-read").textContent =
+      unread ? "Mark all read (" + unread + ")" : "All read";
+  }
+
+  function render() { renderChrome(); renderList(); }
+
+  function getJSON(path) {
+    return fetch(path, { headers: { "X-Meera-Token": token }, cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+  }
+
+  var lastSignature = "";
+  function refresh() {
+    if (!token) { render(); return; }
+    Promise.all([getJSON("/history?limit=500"), getJSON("/sessions")]).then(function (res) {
+      state.connected = true;
+      state.loaded = true;
+      var signature = JSON.stringify(res);
+      if (signature !== lastSignature) {
+        lastSignature = signature;
+        state.entries = res[0];
+        state.sessions = res[1];
+        render();
+      } else {
+        renderChrome();
+      }
+    }).catch(function () {
+      if (state.connected || !lastSignature) { state.connected = false; render(); }
+      lastSignature = lastSignature || "offline";
+    });
+  }
+
+  document.getElementById("search").addEventListener("input", function (ev) {
+    state.query = ev.target.value.trim().toLowerCase();
+    renderList();
+  });
+  document.getElementById("project").addEventListener("change", function (ev) {
+    state.project = ev.target.value;
+    renderList();
+  });
+  document.getElementById("mark-read").addEventListener("click", function () {
+    state.readBefore = Date.now() / 1000;
+    state.read = {};
+    store("meera-read-before", String(state.readBefore));
+    saveRead();
+    render();
+  });
+
+  // First ever visit: do not flag the whole past as new.
+  if (!store("meera-read-before")) {
+    state.readBefore = Date.now() / 1000 - 12 * 3600;
+    store("meera-read-before", String(state.readBefore));
+  }
+
+  render();
+  refresh();
+  setInterval(refresh, 4000);
+})();
+</script>
+</body>
+</html>

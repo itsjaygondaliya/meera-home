@@ -30,6 +30,7 @@ USAGE = """MEERA - voice and on-screen notifier for AI coding agents
   meera mode both             island + speech
   meera name <name>           how MEERA addresses you
   meera status                list active sessions
+  meera dashboard             open the history of everything MEERA reported
   meera say "text"            speak any text
   meera mute | unmute
   meera cache-clear
@@ -221,6 +222,21 @@ def main(argv):
         return 0
     if cmd == "status":
         return status()
+    if cmd == "dashboard":
+        if not daemon_alive():
+            print("Daemon is not running. Run: meera daemon start")
+            return 1
+        try:
+            with open(os.path.join(STATE_DIR, "token")) as f:
+                token = f.read().strip()
+        except OSError:
+            print("Daemon not configured yet. Run: meera daemon start")
+            return 1
+        import webbrowser
+        # The token goes in the URL fragment, which is never sent to a server.
+        webbrowser.open(f"{BASE}/dashboard#t={token}")
+        print("Dashboard opened in your browser.")
+        return 0
     if cmd == "say":
         rest = argv[1:]
         if len(rest) >= 2 and rest[0] == "--sfx":

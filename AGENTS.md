@@ -98,6 +98,8 @@ If something fails, read `meerad.log` and `meera.log` in the repo folder.
 - Sessions that were already open must be restarted to pick up the hooks.
 - Switch any time with `meera mode voice`, `meera mode visual`, `meera mode both`.
 - `meera mute` / `meera unmute` to silence it temporarily.
+- `meera dashboard` opens the history of everything MEERA reported, with the
+  chat and action list for each task.
 - A new terminal may be needed before the `meera` command is found.
 
 ## Working on the code
@@ -105,6 +107,8 @@ If something fails, read `meerad.log` and `meera.log` in the repo folder.
 - `meera.py` - speech pipeline and CLI flags. `meerad.py` - local daemon
   (session registry, speech queue, SSE). `meera-hook` - Claude Code hook client.
   `meera-codex-notify` - Codex bridge. `island/` - SwiftUI island app.
+- `dashboard.html` - history page served by the daemon; history is stored in
+  `~/.meera/history.jsonl`. Render history data with `textContent` only.
 - Windows: `install_windows.py` (installer), `meera_cli.py` (the `meera`
   command), `meera_hook.py` (hook client), `meera_island.py` (Tk island).
   Platform differences in `meera.py` sit behind `IS_WINDOWS`.

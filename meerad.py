@@ -9,6 +9,7 @@ import http.server
 import json
 import os
 import queue
+import re
 import secrets
 import shutil
 import signal
@@ -16,6 +17,7 @@ import socketserver
 import sys
 import threading
 import time
+import urllib.parse
 from datetime import datetime
 
 # ---------------------------------------------------------------------------
@@ -40,6 +42,12 @@ MEERA_STATE_DIR = os.path.expanduser("~/.meera")
 TOKEN_PATH = os.path.join(MEERA_STATE_DIR, "token")
 SESSIONS_PATH = os.path.join(MEERA_STATE_DIR, "sessions.json")
 PID_PATH = os.path.join(MEERA_STATE_DIR, "meerad.pid")
+HISTORY_PATH = os.path.join(MEERA_STATE_DIR, "history.jsonl")
+HISTORY_MAX_BYTES = 8 * 1024 * 1024   # trim the history file past this size
+HISTORY_KEEP = 1500                    # entries kept when trimming
+TEXT_LIMIT = 12000                     # max characters stored per prompt / reply
+ACTIONS_LIMIT = 300                    # max actions stored per task
+DASHBOARD_PATH = os.path.join(MEERA_DIR, "dashboard.html")
 STALE_TIMEOUT = 7200        # 2 hours
 CLEANUP_INTERVAL = 600      # 10 minutes
 SPEECH_DEDUPE_S = 10        # skip speech if same session+event within this window
@@ -118,6 +126,231 @@ def extract_tool_detail(tool_name, tool_input):
         return q[:40] if len(q) <= 40 else q[:37] + "..."
 
     return tool_name
+
+
+def action_detail(tool_name, tool_input):
+    """Longer one-line description of a tool call, for the dashboard."""
+    if not isinstance(tool_input, dict):
+        return ""
+    if tool_name == "Bash":
+        text = tool_input.get("description") or tool_input.get("command", "")
+    elif tool_name in ("Edit", "Write", "Read", "MultiEdit", "NotebookEdit"):
+        text = tool_input.get("file_path") or tool_input.get("notebook_path", "")
+    elif tool_name in ("Glob", "Grep"):
+        text = tool_input.get("pattern", "")
+    elif tool_name in ("Task", "Agent", "TaskCreate"):
+        text = tool_input.get("description") or tool_input.get("subject", "")
+    elif tool_name == "WebSearch":
+        text = tool_input.get("query", "")
+    elif tool_name == "WebFetch":
+        text = tool_input.get("url", "")
+    else:
+        text = ""
+    text = " ".join(str(text).split())
+    return text if len(text) <= 200 else text[:197] + "..."
+
+
+def _clip(text):
+    text = str(text or "")
+    if len(text) > TEXT_LIMIT:
+        return text[:TEXT_LIMIT] + "\n... (truncated)"
+    return text
+
+
+def last_assistant_text(transcript_path):
+    """Last assistant text message in a Claude Code transcript (JSONL)."""
+    try:
+        size = os.path.getsize(transcript_path)
+        with open(transcript_path, "rb") as f:
+            f.seek(max(0, size - 400_000))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except (OSError, TypeError):
+        return ""
+    for line in reversed(lines):
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict) or rec.get("type") != "assistant":
+            continue
+        content = (rec.get("message") or {}).get("content")
+        if isinstance(content, str):
+            if content.strip():
+                return content
+            continue
+        if isinstance(content, list):
+            parts = [b.get("text", "") for b in content
+                     if isinstance(b, dict) and b.get("type") == "text"]
+            text = "\n\n".join(p for p in parts if p.strip())
+            if text.strip():
+                return text
+    return ""
+
+
+# ---------------------------------------------------------------------------
+# Notification history (what MEERA reported, with the chat and action list)
+# ---------------------------------------------------------------------------
+class History:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._turns = {}   # session_id -> {"prompt", "prompt_time", "actions"}
+        self._seq = 0
+        if not os.path.exists(HISTORY_PATH):
+            self._import_from_log()
+
+    def _turn(self, session_id):
+        return self._turns.setdefault(
+            session_id, {"prompt": "", "prompt_time": None, "actions": []})
+
+    def on_prompt(self, session_id, prompt):
+        with self._lock:
+            self._turns[session_id] = {"prompt": _clip(prompt),
+                                       "prompt_time": time.time(),
+                                       "actions": []}
+
+    def on_tool(self, session_id, tool_name, tool_input):
+        with self._lock:
+            actions = self._turn(session_id)["actions"]
+            if len(actions) < ACTIONS_LIMIT:
+                actions.append({"time": time.time(), "tool": tool_name,
+                                "detail": action_detail(tool_name, tool_input)})
+
+    def forget(self, session_id):
+        with self._lock:
+            self._turns.pop(session_id, None)
+
+    def record(self, session_id, event, project, hook_data):
+        """Store one notification. Returns the entry."""
+        now = time.time()
+        tool_name = hook_data.get("tool_name", "")
+        tool_input = hook_data.get("tool_input") or {}
+        with self._lock:
+            turn = self._turn(session_id)
+            self._seq += 1
+            entry = {
+                "id": f"{int(now * 1000)}-{self._seq}",
+                "time": now,
+                "event": event,
+                "project": project,
+                "cwd": hook_data.get("cwd", ""),
+                "session_id": session_id,
+                "text": "",          # the line MEERA said, filled in when spoken
+                "spoken": False,
+                "prompt": turn["prompt"] or _clip(hook_data.get("prompt", "")),
+                "prompt_time": turn["prompt_time"],
+                "reply": "",
+                "request": "",
+                "actions": list(turn["actions"]),
+            }
+        if event == "stop":
+            reply = hook_data.get("last_assistant_message") or \
+                last_assistant_text(hook_data.get("transcript_path"))
+            entry["reply"] = _clip(reply)
+        elif event == "plan":
+            entry["request"] = _clip(tool_input.get("plan", "")) \
+                if isinstance(tool_input, dict) else ""
+        elif event == "permission":
+            detail = action_detail(tool_name, tool_input)
+            if tool_name == "Bash" and isinstance(tool_input, dict):
+                detail = _clip(tool_input.get("command", detail))
+            entry["request"] = f"{tool_name}: {detail}" if detail else tool_name
+        self._append(entry)
+        return entry
+
+    def _append(self, entry):
+        with self._lock:
+            try:
+                with open(HISTORY_PATH, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(entry) + "\n")
+                try:
+                    os.chmod(HISTORY_PATH, 0o600)
+                except OSError:
+                    pass
+                if os.path.getsize(HISTORY_PATH) > HISTORY_MAX_BYTES:
+                    self._trim()
+            except OSError as e:
+                daemon_log(f"History write failed: {e}")
+
+    def _trim(self):
+        with open(HISTORY_PATH, encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()[-HISTORY_KEEP:]
+        tmp = HISTORY_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+        os.replace(tmp, HISTORY_PATH)
+
+    def set_spoken(self, entry_id, text, spoken):
+        """Append an update record: the line MEERA picked and whether it was voiced."""
+        self._append({"update": entry_id, "text": text, "spoken": spoken})
+
+    def read(self, limit=200):
+        """Newest first."""
+        with self._lock:
+            try:
+                with open(HISTORY_PATH, encoding="utf-8", errors="replace") as f:
+                    lines = f.readlines()
+            except OSError:
+                return []
+        entries, updates = [], {}
+        for line in lines:
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if "update" in rec:
+                updates[rec["update"]] = rec
+            elif "id" in rec:
+                entries.append(rec)
+        entries = entries[-limit:]
+        for e in entries:
+            u = updates.get(e["id"])
+            if u:
+                e["text"] = u.get("text", e.get("text", ""))
+                e["spoken"] = bool(u.get("spoken"))
+        entries.reverse()
+        return entries
+
+    def _import_from_log(self):
+        """First run: rebuild past notifications from meerad.log (no chat/actions)."""
+        try:
+            with open(LOG_PATH, encoding="utf-8", errors="replace") as f:
+                lines = f.readlines()
+        except OSError:
+            return
+        queued = re.compile(r"Speech queued: event=(\w+), project=(.*)$")
+        spoke = re.compile(r"^\[([\d\- :.]+)\] Speaking: (.*) \(event=(\w+)\)$")
+        last_project = {}
+        out = []
+        for line in lines:
+            line = line.rstrip("\n")
+            m = queued.search(line)
+            if m:
+                last_project[m.group(1)] = m.group(2)
+                continue
+            m = spoke.match(line)
+            if not m:
+                continue
+            try:
+                ts = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S.%f").timestamp()
+            except ValueError:
+                continue
+            event = m.group(3)
+            out.append({
+                "id": f"{int(ts * 1000)}-log{len(out)}", "time": ts,
+                "event": event, "project": last_project.get(event, ""),
+                "cwd": "", "session_id": "", "text": m.group(2),
+                "spoken": True, "prompt": "", "prompt_time": None,
+                "reply": "", "request": "", "actions": [], "imported": True,
+            })
+        out = out[-HISTORY_KEEP:]
+        try:
+            with open(HISTORY_PATH, "w", encoding="utf-8") as f:
+                for e in out:
+                    f.write(json.dumps(e) + "\n")
+            os.chmod(HISTORY_PATH, 0o600)
+            daemon_log(f"History: imported {len(out)} past notifications from the log")
+        except OSError as e:
+            daemon_log(f"History import failed: {e}")
 
 
 # ---------------------------------------------------------------------------
@@ -250,7 +483,8 @@ class SessionRegistry:
 # Speech queue
 # ---------------------------------------------------------------------------
 class SpeechWorker:
-    def __init__(self, sse=None, registry=None):
+    def __init__(self, sse=None, registry=None, history=None):
+        self._history = history
         self._queue = queue.Queue()
         self._last_speech = {}  # (session_id, event) → timestamp
         self._lock = threading.Lock()
@@ -260,7 +494,7 @@ class SpeechWorker:
                                         name="speech-worker")
         self._thread.start()
 
-    def enqueue(self, session_id, event, project, config):
+    def enqueue(self, session_id, event, project, config, entry_id=None):
         # Dedupe: skip if same session+event spoke within SPEECH_DEDUPE_S
         now = time.time()
         key = (session_id, event)
@@ -272,20 +506,20 @@ class SpeechWorker:
                 return
             self._last_speech[key] = now
 
-        self._queue.put((session_id, event, project, config))
+        self._queue.put((session_id, event, project, config, entry_id))
         daemon_log(f"Speech queued: event={event}, project={project}")
 
     def _worker(self):
         while True:
             try:
-                session_id, event, project, config = self._queue.get()
-                self._do_speak(session_id, event, project, config)
+                session_id, event, project, config, entry_id = self._queue.get()
+                self._do_speak(session_id, event, project, config, entry_id)
             except Exception as e:
                 daemon_log(f"Speech worker error: {e}")
             finally:
                 self._queue.task_done()
 
-    def _do_speak(self, session_id, event, project, config):
+    def _do_speak(self, session_id, event, project, config, entry_id=None):
         if is_muted():
             daemon_log(f"Speech skipped (muted): event={event}")
             return
@@ -296,6 +530,8 @@ class SpeechWorker:
         name = config.get("name", "Master")
         message, effective_event = pick_message(event, name, project, config)
         daemon_log(f"Speaking: {message} (event={effective_event})")
+        if self._history and entry_id:
+            self._history.set_spoken(entry_id, message, voice_enabled(config))
 
         # Broadcast speech_start
         if self._sse:
@@ -405,6 +641,7 @@ class MeeraHandler(http.server.BaseHTTPRequestHandler):
     registry = None
     speech = None
     sse = None
+    history = None
     start_time = None
 
     def log_message(self, fmt, *args):
@@ -434,7 +671,37 @@ class MeeraHandler(http.server.BaseHTTPRequestHandler):
             self._send_json({"ok": True, "uptime": round(uptime, 1)})
             return
 
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/dashboard":
+            # Static page, no data in it: the page's script fetches /history
+            # with the token it is given in the URL fragment.
+            try:
+                with open(DASHBOARD_PATH, "rb") as f:
+                    body = f.read()
+            except OSError:
+                self.send_error(404, "dashboard.html missing")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self' 'unsafe-inline'; "
+                             "frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         if not self._check_auth():
+            return
+
+        if parsed.path == "/history":
+            query = urllib.parse.parse_qs(parsed.query)
+            try:
+                limit = max(1, min(2000, int(query.get("limit", ["300"])[0])))
+            except ValueError:
+                limit = 300
+            self._send_json(self.history.read(limit))
             return
 
         if self.path == "/sessions":
@@ -508,6 +775,19 @@ class MeeraHandler(http.server.BaseHTTPRequestHandler):
 
         # Speech + prewarm
         config = load_config()
+        tool_input = hook_data.get("tool_input") or {}
+
+        # History: remember the chat and the actions of the current task
+        if hook_event == "UserPromptSubmit":
+            self.history.on_prompt(session_id, hook_data.get("prompt", ""))
+        elif hook_event == "PreToolUse":
+            self.history.on_tool(session_id, tool_name, tool_input)
+        elif hook_event == "SessionEnd":
+            self.history.forget(session_id)
+
+        def notify(event):
+            entry = self.history.record(session_id, event, project, hook_data)
+            self.speech.enqueue(session_id, event, project, config, entry["id"])
 
         if hook_event == "SessionStart":
             threading.Thread(
@@ -516,16 +796,13 @@ class MeeraHandler(http.server.BaseHTTPRequestHandler):
             ).start()
 
         elif hook_event == "Stop":
-            self.speech.enqueue(session_id, "stop", project, config)
+            notify("stop")
 
         elif hook_event == "PermissionRequest":
-            if tool_name == "ExitPlanMode":
-                self.speech.enqueue(session_id, "plan", project, config)
-            else:
-                self.speech.enqueue(session_id, "permission", project, config)
+            notify("plan" if tool_name == "ExitPlanMode" else "permission")
 
         elif hook_event == "PreCompact":
-            self.speech.enqueue(session_id, "compact", project, config)
+            notify("compact")
 
         # Notification only updates state, no speech
 
@@ -594,12 +871,14 @@ def main():
 
     registry = SessionRegistry()
     sse = SSEManager()
-    speech_worker = SpeechWorker(sse=sse, registry=registry)
+    history = History()
+    speech_worker = SpeechWorker(sse=sse, registry=registry, history=history)
 
     MeeraHandler.auth_token = token
     MeeraHandler.registry = registry
     MeeraHandler.speech = speech_worker
     MeeraHandler.sse = sse
+    MeeraHandler.history = history
     MeeraHandler.start_time = time.time()
 
     # Cleanup thread

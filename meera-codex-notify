@@ -36,7 +36,12 @@ def main():
         "hook_event_name": "Stop",
         "session_id": "codex-" + thread_id,
         "cwd": payload.get("cwd") or os.getcwd(),
+        # For the dashboard history: what was asked and what Codex answered
+        "last_assistant_message": payload.get("last-assistant-message") or "",
     }
+    inputs = payload.get("input-messages") or payload.get("input_messages") or []
+    if isinstance(inputs, list) and inputs:
+        hook["prompt"] = str(inputs[-1])
     body = json.dumps(hook).encode("utf-8")
 
     try:

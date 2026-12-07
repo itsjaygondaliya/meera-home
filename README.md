@@ -92,6 +92,22 @@ meera mode visual
 
 `meera mode` on its own shows the current mode. Switching to `voice` stops the island; switching to `visual` or `both` builds it if needed and starts it at login. No restart of your sessions is needed.
 
+## Dashboard: what did I miss?
+
+```bash
+meera dashboard
+```
+
+Opens a page in your browser with everything MEERA reported, newest first, so a missed voice note is never lost. Each entry shows when it happened, the project, and what MEERA said. Click one to see:
+
+- **You asked** — the prompt that started the task
+- **Reply** — the agent's final answer (or the plan, or the command waiting for approval)
+- **Actions** — every tool call in that task, with times
+
+Unread entries are flagged, and you can search or filter by project and type. The page updates by itself while it is open.
+
+History is kept only on your computer, in `~/.meera/history.jsonl` (your prompts and the agents' replies are stored there in plain text, readable only by you). Delete that file to clear it. Chat and actions are recorded from the moment you install this version; older notifications are recovered from the log without them. With Codex, entries have the prompt and reply but no action list.
+
 ## Commands
 
 ```text
@@ -99,6 +115,7 @@ meera                       greet (quick sound check)
 meera mode [voice|visual|both]
 meera name <name>           how MEERA addresses you
 meera status                list active sessions and their state
+meera dashboard             open the history of everything MEERA reported
 meera say "text"            speak any text
 meera mute | unmute         silence voice temporarily
 meera restore               put volume/media back after a crash
@@ -164,6 +181,7 @@ Codex notify ──────┘                          │
 - **`meera-hook`** is registered for Claude Code's hook events and forwards each one to the daemon. If the daemon is down it speaks directly, so you are never left without a notification.
 - **`meerad.py`** keeps the list of sessions, queues speech so two projects never talk over each other, and streams updates to the island. It listens on localhost only and requires a token stored in `~/.meera/token`.
 - **`meera.py`** renders the line (cached, so repeats are instant), pauses your music, speaks, and restores volume and playback — also after a crash (`meera restore`).
+- **`dashboard.html`** is the history page, served by the daemon at `http://127.0.0.1:7777/dashboard`. Its data needs the same token, which `meera dashboard` passes in the URL fragment.
 - **`island/`** is a small SwiftUI app that shows the sessions on macOS; **`meera_island.py`** does the same on Windows.
 - On Windows, **`meera_hook.py`** replaces `meera-hook`, **`meera_cli.py`** is the `meera` command, and the daemon and island start at sign-in through the per-user Run registry key.
 
