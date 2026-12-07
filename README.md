@@ -98,13 +98,13 @@ meera mode visual
 meera dashboard
 ```
 
-Opens a page in your browser with everything MEERA reported, newest first, so a missed voice note is never lost. Each entry shows when it happened, the project, and what MEERA said. Click one to see:
+Opens a page in your browser showing what each chat did, newest first, so a missed voice note is never lost. Every entry shows, without clicking:
 
-- **You asked** — the prompt that started the task
-- **Reply** — the agent's final answer (or the plan, or the command waiting for approval)
-- **Actions** — every tool call in that task, with times
+- the **chat title** (as named in Claude Code) and its project
+- **what you asked**
+- **the outcome**: the agent's final answer, the plan, or the command waiting for your approval
 
-Unread entries are flagged, and you can search or filter by project and type. The page updates by itself while it is open.
+"Full reply and N actions" expands the complete answer and every tool call of that task. Chats that are waiting for you right now are pinned at the top. Click a chat title to see only that chat, or use the search box. The page updates by itself while it is open.
 
 History is kept only on your computer, in `~/.meera/history.jsonl` (your prompts and the agents' replies are stored there in plain text, readable only by you). Delete that file to clear it. Chat and actions are recorded from the moment you install this version; older notifications are recovered from the log without them. With Codex, entries have the prompt and reply but no action list.
 

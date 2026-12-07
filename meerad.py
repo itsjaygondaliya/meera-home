@@ -5,6 +5,7 @@ Maintains a session registry across all active Claude Code sessions,
 serializes speech through a queue, and exposes an SSE stream.
 """
 
+import glob
 import http.server
 import json
 import os
@@ -187,6 +188,53 @@ def last_assistant_text(transcript_path):
     return ""
 
 
+def chat_title(transcript_path):
+    """The chat's title as shown in Claude Code (latest one in the transcript)."""
+    try:
+        size = os.path.getsize(transcript_path)
+        with open(transcript_path, "rb") as f:
+            f.seek(max(0, size - 400_000))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except (OSError, TypeError):
+        return ""
+    for line in reversed(lines):
+        if '"custom-title"' not in line and '"ai-title"' not in line \
+                and '"summary"' not in line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        title = rec.get("customTitle") or rec.get("aiTitle") or \
+            (rec.get("summary") if rec.get("type") == "summary" else "")
+        if title:
+            return str(title)[:200]
+    return ""
+
+
+_transcript_cache = {}
+
+
+def find_transcript(session_id):
+    """Locate a Claude Code transcript by session id (for older entries)."""
+    if not session_id or session_id.startswith("codex-"):
+        return ""
+    if session_id not in _transcript_cache:
+        hits = glob.glob(os.path.expanduser(
+            f"~/.claude/projects/*/{glob.escape(session_id)}.jsonl"))
+        _transcript_cache[session_id] = hits[0] if hits else ""
+    return _transcript_cache[session_id]
+
+
+def is_real_prompt(prompt):
+    """False for automatic turns (background task finished, etc.)."""
+    p = str(prompt or "").lstrip()
+    return bool(p) and not p.startswith(("<task-notification", "<system-reminder",
+                                         "<side-sessions-event", "<ci-monitor-event"))
+
+
 # ---------------------------------------------------------------------------
 # Notification history (what MEERA reported, with the chat and action list)
 # ---------------------------------------------------------------------------
@@ -204,9 +252,17 @@ class History:
 
     def on_prompt(self, session_id, prompt):
         with self._lock:
-            self._turns[session_id] = {"prompt": _clip(prompt),
-                                       "prompt_time": time.time(),
-                                       "actions": []}
+            previous = self._turns.get(session_id) or {}
+            if is_real_prompt(prompt):
+                self._turns[session_id] = {"prompt": _clip(prompt),
+                                           "prompt_time": time.time(),
+                                           "actions": [], "auto": False}
+            else:
+                # Automatic follow-up turn: keep what the user last asked
+                self._turns[session_id] = {
+                    "prompt": previous.get("prompt", ""),
+                    "prompt_time": previous.get("prompt_time"),
+                    "actions": [], "auto": True}
 
     def on_tool(self, session_id, tool_name, tool_input):
         with self._lock:
@@ -234,6 +290,8 @@ class History:
                 "project": project,
                 "cwd": hook_data.get("cwd", ""),
                 "session_id": session_id,
+                "chat": "",
+                "followup": bool(turn.get("auto")),
                 "text": "",          # the line MEERA said, filled in when spoken
                 "spoken": False,
                 "prompt": turn["prompt"] or _clip(hook_data.get("prompt", "")),
@@ -242,9 +300,11 @@ class History:
                 "request": "",
                 "actions": list(turn["actions"]),
             }
+        transcript = hook_data.get("transcript_path") or find_transcript(session_id)
+        entry["chat"] = chat_title(transcript)
         if event == "stop":
             reply = hook_data.get("last_assistant_message") or \
-                last_assistant_text(hook_data.get("transcript_path"))
+                last_assistant_text(transcript)
             entry["reply"] = _clip(reply)
         elif event == "plan":
             entry["request"] = _clip(tool_input.get("plan", "")) \
@@ -283,8 +343,9 @@ class History:
         """Append an update record: the line MEERA picked and whether it was voiced."""
         self._append({"update": entry_id, "text": text, "spoken": spoken})
 
-    def read(self, limit=200):
-        """Newest first."""
+    def read(self, limit=200, include_imported=False):
+        """Newest first. Entries recovered from the old log (no chat or
+        actions) are left out unless include_imported is set."""
         with self._lock:
             try:
                 with open(HISTORY_PATH, encoding="utf-8", errors="replace") as f:
@@ -300,9 +361,17 @@ class History:
             if "update" in rec:
                 updates[rec["update"]] = rec
             elif "id" in rec:
+                if rec.get("imported") and not include_imported:
+                    continue
                 entries.append(rec)
         entries = entries[-limit:]
+        titles = {}
         for e in entries:
+            if not e.get("chat") and not e.get("imported") and e.get("session_id"):
+                sid = e["session_id"]
+                if sid not in titles:
+                    titles[sid] = chat_title(find_transcript(sid))
+                e["chat"] = titles[sid]
             u = updates.get(e["id"])
             if u:
                 e["text"] = u.get("text", e.get("text", ""))
@@ -701,7 +770,8 @@ class MeeraHandler(http.server.BaseHTTPRequestHandler):
                 limit = max(1, min(2000, int(query.get("limit", ["300"])[0])))
             except ValueError:
                 limit = 300
-            self._send_json(self.history.read(limit))
+            older = query.get("older", ["0"])[0] == "1"
+            self._send_json(self.history.read(limit, include_imported=older))
             return
 
         if self.path == "/sessions":
