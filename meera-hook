@@ -22,17 +22,25 @@ if [ -f "$TOKEN_FILE" ]; then
     TOKEN="$(cat "$TOKEN_FILE")"
 fi
 
-# Try POST to daemon (0.3s max, fail silently)
+# Try POST to daemon (1s max, fail silently)
 if [ -n "$TOKEN" ]; then
-    if curl -s -o /dev/null --max-time 0.3 \
+    curl -s -o /dev/null --max-time 1 \
          -X POST "$DAEMON_URL" \
          -H "Content-Type: application/json" \
          -H "X-Meera-Token: $TOKEN" \
-         -d "$HOOK_JSON" 2>/dev/null; then
+         -d "$HOOK_JSON" 2>/dev/null
+    RC=$?
+    # 0 = delivered. 28 = the daemon took the request but answered slowly
+    # (busy machine): it will still handle it, so do not speak a second time.
+    if [ "$RC" -eq 0 ] || [ "$RC" -eq 28 ]; then
         exit 0
     fi
 fi
 
-# Fallback: pipe to meera.py directly (current behavior)
-echo "$HOOK_JSON" | "$MEERA_DIR/meera.py" >/dev/null 2>&1
+# Daemon unreachable. Only events that are spoken need the direct fallback.
+case "$HOOK_JSON" in
+    *'"Stop"'*|*'"PermissionRequest"'*|*'"PreCompact"'*)
+        echo "$HOOK_JSON" | "$MEERA_DIR/meera.py" >/dev/null 2>&1
+        ;;
+esac
 exit 0

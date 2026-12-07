@@ -7,6 +7,7 @@ Must ALWAYS exit 0 and print nothing.
 """
 
 import os
+import socket
 import subprocess
 import sys
 import urllib.request
@@ -35,10 +36,17 @@ def main():
                          "X-Meera-Token": token})
             # Bypass any system proxy: this is always localhost
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            opener.open(req, timeout=0.5).read()
+            opener.open(req, timeout=1).read()
             return
-        except Exception:
-            pass
+        except (TimeoutError, socket.timeout):
+            return   # daemon is busy but has the request; do not speak twice
+        except Exception as e:
+            if isinstance(getattr(e, "reason", None), (TimeoutError, socket.timeout)):
+                return
+
+    # Daemon unreachable. Only events that are spoken need the direct fallback.
+    if not any(name in body for name in (b'"Stop"', b'"PermissionRequest"', b'"PreCompact"')):
+        return
 
     kwargs = {}
     if sys.platform == "win32":

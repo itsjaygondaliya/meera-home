@@ -517,8 +517,12 @@ def _apply_preset(input_path, output_path, config, timeout=10):
         return True
 
     log(f"Preset '{preset}': {' '.join(cmd)}")
-    proc = _run(cmd, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.PIPE, timeout=timeout)
+    try:
+        proc = _run(cmd, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        log(f"Preset '{preset}' timed out, using the plain voice")
+        return False
     if proc.returncode != 0:
         log(f"Preset '{preset}' failed (exit {proc.returncode}): "
             f"{proc.stderr.decode(errors='replace')[-200:]}")
@@ -550,8 +554,12 @@ def _apply_intro_sfx(voice_path, output_path, event, config, timeout=10):
         output_path,
     ]
     log(f"Sfx mix ({event}): {' '.join(cmd)}")
-    proc = _run(cmd, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.PIPE, timeout=timeout)
+    try:
+        proc = _run(cmd, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        log("Sfx mix timed out, using the voice without it")
+        return False
     if proc.returncode != 0:
         log(f"Sfx mix failed (exit {proc.returncode}): "
             f"{proc.stderr.decode(errors='replace')[-200:]}")
@@ -717,6 +725,27 @@ def _edge_render_pipeline(message, event, config, deadline, tmp_dir):
     return voice_path
 
 
+EDGE_DOWN_PATH = os.path.join(TMP, "meera_edge_down")
+EDGE_COOLDOWN_S = 15 * 60
+
+
+def _edge_is_down():
+    """True while the neural voice is known to be failing (retry after a while)."""
+    try:
+        return time.time() - os.path.getmtime(EDGE_DOWN_PATH) < EDGE_COOLDOWN_S
+    except OSError:
+        return False
+
+
+def _mark_edge_down():
+    try:
+        open(EDGE_DOWN_PATH, "w").close()
+        log(f"Neural voice (edge-tts) is failing; using the system voice for "
+            f"{EDGE_COOLDOWN_S // 60} minutes before trying again")
+    except OSError:
+        pass
+
+
 def render_edge(message, event, config):
     """Try edge-tts pipeline with 3s hard cap. On timeout, spawn bg-render and return None."""
     key = compute_cache_key(message, event, config)
@@ -730,6 +759,8 @@ def render_edge(message, event, config):
     if not EDGE_TTS:
         log("Edge engine: edge-tts not found")
         return None
+    if _edge_is_down():
+        return None
 
     deadline = time.monotonic() + 3
     tmp_dir = os.path.join(CACHE_DIR, f"tmp.{os.getpid()}")
@@ -740,6 +771,7 @@ def render_edge(message, event, config):
             os.replace(result, cached)
             log(f"Edge rendered: cache={key[:12]}")
             return cached
+        _mark_edge_down()
         return None
     except subprocess.TimeoutExpired:
         log("Edge render >3s, using say, caching in background")
@@ -762,10 +794,10 @@ def render_edge_to_cache(message, event, config):
     if os.path.exists(cached) and os.path.getsize(cached) > 0:
         return cached
 
-    if not EDGE_TTS:
+    if not EDGE_TTS or _edge_is_down():
         return None
 
-    tmp_dir = os.path.join(CACHE_DIR, f"tmp.{os.getpid()}")
+    tmp_dir = os.path.join(CACHE_DIR, f"tmp.{os.getpid()}.{threading.get_ident()}")
 
     try:
         result = _edge_render_pipeline(message, event, config, None, tmp_dir)
@@ -773,6 +805,7 @@ def render_edge_to_cache(message, event, config):
             os.replace(result, cached)
             log(f"Edge bg-cached: {key[:12]}")
             return cached
+        _mark_edge_down()
     except (subprocess.TimeoutExpired, OSError):
         pass
     finally:
@@ -809,7 +842,15 @@ def _render_sapi(message, config):
 
 def render_say(message, event, config):
     """Render with the system voice (macOS say / Windows SAPI), then apply
-    preset + event sfx via ffmpeg when available."""
+    preset + event sfx via ffmpeg when available. Finished clips are cached,
+    so a repeated line plays at once."""
+    key = compute_cache_key(message, event, config)
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    cached = os.path.join(CACHE_DIR, f"say_{key}.mp3")
+    if os.path.exists(cached) and os.path.getsize(cached) > 0:
+        log(f"Say cache hit: {key[:12]}")
+        return cached
+
     if IS_WINDOWS:
         raw = _render_sapi(message, config)
         if raw is None:
@@ -849,6 +890,12 @@ def render_say(message, event, config):
                     f"file={os.path.basename(sfx_path)}")
 
         if current != raw:
+            # Only fully processed clips are cached
+            if os.path.basename(current) == "sfx.mp3" or not sfx_path:
+                tmp_cached = cached + f".{os.getpid()}.{threading.get_ident()}"
+                shutil.copy2(current, tmp_cached)
+                os.replace(tmp_cached, cached)
+                return cached
             shutil.copy2(current, SAY_MP3_PATH)
             return SAY_MP3_PATH
         return raw
@@ -947,7 +994,8 @@ def speak(message, event, config):
     if not audio_path:
         log("No audio could be rendered, skipping speech")
         return
-    engine_used = "edge" if audio_path.startswith(CACHE_DIR) else "say"
+    engine_used = "edge" if (audio_path.startswith(CACHE_DIR) and not
+                             os.path.basename(audio_path).startswith("say_")) else "say"
     sfx_file = _resolve_sfx(event, config)
     sfx_name = os.path.basename(sfx_file) if sfx_file else "none"
     log(f"Render complete ({render_ms}ms), engine={engine_used}, "
