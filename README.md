@@ -106,6 +106,14 @@ Opens a page in your browser showing what each chat did, newest first, so a miss
 
 "Full reply and N actions" expands the complete answer and every tool call of that task. Chats that are waiting for you right now are pinned at the top. Click a chat title to see only that chat, or use the search box. The page updates by itself while it is open.
 
+Each card is two lines; **Details** opens the full reply, your request and the action list.
+
+### Clear chats
+
+**Clear chats** (top right) lists the Claude desktop chats whose work is already merged, across all your projects, with the reason for each ("Merged into main", "No commits were made", and so on). Chats that are still working, were active in the last 15 minutes, or have unmerged or uncommitted work are listed under "Not ready" and cannot be picked.
+
+Tick the ones you want and press **Archive selected**. MEERA copies an instruction; paste it into any Claude chat and Claude archives them through the app, asking for your approval. MEERA itself only reads the chat list and git; it never archives or deletes anything, and archived chats can be restored from Claude's Archived list.
+
 History is kept only on your computer, in `~/.meera/history.jsonl` (your prompts and the agents' replies are stored there in plain text, readable only by you). Delete that file to clear it. Chat and actions are recorded from the moment you install this version; older notifications are recovered from the log without them. With Codex, entries have the prompt and reply but no action list.
 
 ## Commands

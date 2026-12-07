@@ -47,7 +47,7 @@
   .link { font: inherit; font-size: 12px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-transform: none; letter-spacing: 0; }
   .link:hover { text-decoration: underline; }
 
-  .item { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; padding: 13px 16px 12px; }
+  .item { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; padding: 11px 16px 10px; }
   .item.unread { border-left: 3px solid var(--accent); padding-left: 14px; }
   .row1 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .chat { font-weight: 650; font-size: 15px; color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; font-family: inherit; }
@@ -57,13 +57,13 @@
   .kind { font-size: 12px; font-weight: 600; white-space: nowrap; }
   .kind.stop { color: var(--stop); } .kind.permission { color: var(--permission); } .kind.plan { color: var(--plan); }
 
-  .asked { color: var(--muted); font-size: 13.5px; margin: 6px 0 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .asked { color: var(--muted); font-size: 13.5px; margin: 8px 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .asked b { font-weight: 600; }
   .result { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .result.clamp { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+  .result.clamp { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
   .result.cmd { font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--code-bg); border-radius: 8px; padding: 8px 10px; }
   .none { color: var(--muted); font-style: italic; }
-  .more { margin-top: 8px; }
+  .more { margin-top: 6px; }
 
   .full h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 14px 0 6px; font-weight: 600; }
   ol.actions { list-style: none; margin: 0; padding: 0; max-height: 340px; overflow: auto; }
@@ -72,6 +72,27 @@
   ol.actions .tool { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   ol.actions .d { overflow-wrap: anywhere; color: var(--muted); }
 
+  .btn { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:disabled { opacity: 0.45; cursor: default; }
+  @media (prefers-color-scheme: dark) { .btn.primary { color: #111; } }
+  [hidden] { display: none !important; }
+  .clear h2 { font-size: 18px; margin: 22px 0 4px; }
+  .clear .lead { color: var(--muted); margin: 0 0 14px; }
+  .clear .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 14px 0; }
+  .clear h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 18px 0 6px; font-weight: 600; }
+  .pick { display: grid; grid-template-columns: 22px 1fr; gap: 4px 8px; align-items: start; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; margin-bottom: 6px; cursor: pointer; }
+  .pick input { margin: 4px 0 0; width: 16px; height: 16px; accent-color: var(--accent); }
+  .pick .t { font-weight: 600; overflow-wrap: anywhere; }
+  .pick .r { grid-column: 2; color: var(--muted); font-size: 13px; }
+  .pick .r.ok { color: var(--stop); }
+  .clear details { margin-top: 18px; }
+  .clear summary { cursor: pointer; color: var(--muted); }
+  .clear .nr { padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 13.5px; overflow-wrap: anywhere; }
+  .clear .nr span { color: var(--muted); }
+  .clear .done { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 14px; }
+  .clear textarea { width: 100%; height: 150px; margin-top: 8px; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--text); background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
   .empty { text-align: center; color: var(--muted); padding: 60px 10px; }
   .empty code { background: var(--code-bg); padding: 2px 6px; border-radius: 5px; }
   .foot { text-align: center; margin-top: 24px; }
@@ -88,11 +109,15 @@
     <h1>MEERA</h1>
     <input type="search" id="search" placeholder="Search" aria-label="Search history">
     <select id="chat" aria-label="Chat"><option value="">All chats</option></select>
+    <button id="clear-btn" class="btn" type="button">Clear chats</button>
   </div>
 
-  <div id="waiting"></div>
-  <div id="list"></div>
-  <div class="foot" id="foot"></div>
+  <div id="history-view">
+    <div id="waiting"></div>
+    <div id="list"></div>
+    <div class="foot" id="foot"></div>
+  </div>
+  <div id="clear-view" hidden></div>
 </div>
 
 <script>
@@ -160,7 +185,7 @@
   }
   // Light markdown cleanup for reading: drop emphasis marks and heading hashes.
   function plain(t) {
-    return String(t || "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/`([^`\n]+)`/g, "$1").trim();
+    return String(t || "").replace(/\[([^\]\n]+)\]\([^)\n]+\)/g, "$1").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/`([^`\n]+)`/g, "$1").trim();
   }
 
   function chatName(e) {
@@ -186,11 +211,13 @@
   function resultNode(e, open) {
     if (e.imported) return el("p", { class: "result none", text: e.text || "No details were saved for this one." });
     if (e.event === "permission") {
-      return el("p", { class: "result cmd", text: e.request || "A tool needs your approval." });
+      return el("p", { class: "result" + (open ? " cmd" : " clamp"), text: e.request || "A tool needs your approval." });
     }
     var text = e.event === "plan" ? e.request : e.reply;
     if (!text) return el("p", { class: "result none", text: "No reply text was captured." });
-    return el("p", { class: "result" + (open ? "" : " clamp"), text: plain(text) });
+    // Closed: the outcome as one flowing paragraph, cut at two lines.
+    return el("p", { class: "result" + (open ? "" : " clamp"),
+                     text: open ? plain(text) : plain(text).replace(/\s*\n\s*/g, " ") });
   }
 
   function fullNode(e) {
@@ -312,22 +339,20 @@
         ])
       ]);
 
-      var asked = cleanPrompt(e.prompt);
-      if (asked) {
-        var p = el("p", { class: "asked" }, [el("b", { text: e.followup ? "Following up on: " : "You asked: " })]);
-        p.appendChild(document.createTextNode(asked));
-        item.appendChild(p);
+      if (open) {
+        var asked = cleanPrompt(e.prompt);
+        if (asked) {
+          var p = el("p", { class: "asked" }, [el("b", { text: e.followup ? "Following up on: " : "You asked: " })]);
+          p.appendChild(document.createTextNode(asked));
+          item.appendChild(p);
+        }
       }
       item.appendChild(resultNode(e, open));
       if (open) item.appendChild(fullNode(e));
 
-      var n = (e.actions || []).length;
-      var long = (e.event === "plan" ? e.request : e.reply || "").length > 320;
-      if (!e.imported && (n || long)) {
-        var label = open ? "Show less"
-                  : n ? (long ? "Full reply and " : "") + n + " action" + (n === 1 ? "" : "s")
-                      : "Full reply";
-        var more = el("button", { class: "link more", type: "button", text: label,
+      if (!e.imported) {
+        var more = el("button", { class: "link more", type: "button",
+                                  text: open ? "Hide details" : "Details",
                                   "aria-expanded": String(open) });
         more.addEventListener("click", function () { state.open[e.id] = !open; render(); });
         item.appendChild(more);
@@ -385,6 +410,124 @@
   document.getElementById("chat").addEventListener("change", function (ev) {
     state.chat = ev.target.value;
     renderList();
+  });
+
+  // ---- Clear chats: preview merged chats, pick, hand the list to Claude ----
+  var clear = { open: false, data: null, error: false, picked: {}, copied: null };
+
+  function archiveInstruction(rows) {
+    return "Archive these Claude chats for me. I picked them in the MEERA dashboard and I confirm " +
+      "each one should be archived. Use the archive_session tool once per chat, skip any that is " +
+      "still working, and tell me which ones were archived.\n\n" +
+      rows.map(function (r) {
+        return "- " + r.session_id + " | " + r.title + " (" + r.project + ") | " + r.reason;
+      }).join("\n");
+  }
+
+  function renderClear() {
+    var view = document.getElementById("clear-view");
+    document.getElementById("history-view").hidden = clear.open;
+    view.hidden = !clear.open;
+    document.getElementById("clear-btn").textContent = clear.open ? "Back to history" : "Clear chats";
+    view.textContent = "";
+    if (!clear.open) return;
+
+    var box = el("div", { class: "clear" }, [
+      el("h2", { text: "Clear chats" }),
+      el("p", { class: "lead", text: "Chats whose work is already merged. Tick the ones to archive. " +
+        "Archived chats can be brought back from the Archived list in Claude." })
+    ]);
+    view.appendChild(box);
+
+    if (clear.error) { box.appendChild(el("p", { class: "empty", text: "Could not read the chat list from the daemon." })); return; }
+    if (!clear.data) { box.appendChild(el("p", { class: "empty", text: "Checking every project. This takes a few seconds." })); return; }
+    if (!clear.data.app_found) {
+      box.appendChild(el("p", { class: "empty", text: "The Claude desktop app's chat list was not found on this computer." }));
+      return;
+    }
+
+    var ready = clear.data.ready, notReady = clear.data.not_ready;
+    var chosen = ready.filter(function (r) { return clear.picked[r.session_id]; });
+
+    var go = el("button", { class: "btn primary", type: "button",
+      text: chosen.length ? "Archive " + chosen.length + " selected" : "Archive selected" });
+    if (!chosen.length) go.setAttribute("disabled", "");
+    go.addEventListener("click", function () {
+      var text = archiveInstruction(chosen);
+      clear.copied = { text: text, ok: false, count: chosen.length };
+      var done = function (ok) { clear.copied.ok = ok; renderClear(); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+      } else { done(false); }
+    });
+    var all = el("button", { class: "link", type: "button", text: "Select all" });
+    all.addEventListener("click", function () { ready.forEach(function (r) { clear.picked[r.session_id] = true; }); renderClear(); });
+    var none = el("button", { class: "link", type: "button", text: "Select none" });
+    none.addEventListener("click", function () { clear.picked = {}; renderClear(); });
+    var again = el("button", { class: "link", type: "button", text: "Check again" });
+    again.addEventListener("click", loadClear);
+    if (ready.length) box.appendChild(el("div", { class: "bar" }, [go, all, none, again]));
+
+    if (clear.copied) {
+      var note = el("div", { class: "done" }, [
+        el("b", { text: clear.copied.ok ? "Copied. One step left:" : "One step left:" }),
+        el("p", { text: (clear.copied.ok ? "Paste it" : "Copy the text below and paste it") +
+          " into any Claude chat and send. Claude archives the " + clear.copied.count +
+          " chat" + (clear.copied.count === 1 ? "" : "s") + " through the app and asks you to approve." })
+      ]);
+      var ta = el("textarea", { readonly: "", "aria-label": "Archive instruction" });
+      ta.value = clear.copied.text;
+      ta.addEventListener("focus", function () { ta.select(); });
+      note.appendChild(ta);
+      box.appendChild(note);
+    }
+
+    if (!ready.length) {
+      box.appendChild(el("p", { class: "empty", text: "No chats are ready to archive right now." }));
+      box.appendChild(el("div", { class: "bar" }, [again]));
+    }
+    var lastProject = null;
+    ready.forEach(function (r) {
+      if (r.project !== lastProject) { box.appendChild(el("h3", { text: r.project || "No project" })); lastProject = r.project; }
+      var cb = el("input", { type: "checkbox" });
+      cb.checked = !!clear.picked[r.session_id];
+      cb.addEventListener("change", function () { clear.picked[r.session_id] = cb.checked; renderClear(); });
+      box.appendChild(el("label", { class: "pick" }, [
+        cb, el("span", { class: "t", text: r.title }),
+        el("span", { class: "r" + (r.preselect ? " ok" : ""), text: r.reason })
+      ]));
+    });
+
+    if (notReady.length) {
+      var d = el("details", {}, [el("summary", { text: "Not ready (" + notReady.length + ")" })]);
+      notReady.forEach(function (r) {
+        d.appendChild(el("div", { class: "nr" }, [
+          document.createTextNode(r.title + "  "),
+          el("span", { text: (r.project ? r.project + " · " : "") + r.reason })
+        ]));
+      });
+      box.appendChild(d);
+    }
+  }
+
+  function loadClear() {
+    clear.data = null; clear.error = false; clear.copied = null;
+    renderClear();
+    getJSON("/chats/ready").then(function (data) {
+      // Group by project, keep merged ones first within each project
+      data.ready.sort(function (a, b) {
+        return a.project.localeCompare(b.project) || (b.preselect - a.preselect) || (b.last_activity - a.last_activity);
+      });
+      clear.data = data;
+      clear.picked = {};
+      data.ready.forEach(function (r) { if (r.preselect) clear.picked[r.session_id] = true; });
+      renderClear();
+    }).catch(function () { clear.error = true; renderClear(); });
+  }
+
+  document.getElementById("clear-btn").addEventListener("click", function () {
+    clear.open = !clear.open;
+    if (clear.open) loadClear(); else renderClear();
   });
 
   // First ever visit: do not flag the whole past as new.

@@ -314,6 +314,11 @@ class History:
             if tool_name == "Bash" and isinstance(tool_input, dict):
                 detail = _clip(tool_input.get("command", detail))
             entry["request"] = f"{tool_name}: {detail}" if detail else tool_name
+            if tool_name == "AskUserQuestion" and isinstance(tool_input, dict):
+                asked = [str(q.get("question", "")) for q in
+                         tool_input.get("questions") or [] if isinstance(q, dict)]
+                if any(asked):
+                    entry["request"] = _clip("Question for you: " + " / ".join(a for a in asked if a))
         self._append(entry)
         return entry
 
@@ -772,6 +777,18 @@ class MeeraHandler(http.server.BaseHTTPRequestHandler):
                 limit = 300
             older = query.get("older", ["0"])[0] == "1"
             self._send_json(self.history.read(limit, include_imported=older))
+            return
+
+        if parsed.path == "/chats/ready":
+            # Read-only report of chats whose work is merged (see meera_chats.py)
+            import meera_chats
+            live = {sid: sess.get("state")
+                    for sid, sess in self.registry.get_all().items()}
+            try:
+                self._send_json(meera_chats.ready_chats(live))
+            except Exception as e:
+                daemon_log(f"chats/ready failed: {e}")
+                self.send_error(500, "Could not read the chat list")
             return
 
         if self.path == "/sessions":

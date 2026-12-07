@@ -109,6 +109,8 @@ If something fails, read `meerad.log` and `meera.log` in the repo folder.
   `meera-codex-notify` - Codex bridge. `island/` - SwiftUI island app.
 - `dashboard.html` - history page served by the daemon; history is stored in
   `~/.meera/history.jsonl`. Render history data with `textContent` only.
+- `meera_chats.py` - read-only: finds desktop chats whose work is merged, for
+  the dashboard's "Clear chats". It must never modify the Claude app's files.
 - Windows: `install_windows.py` (installer), `meera_cli.py` (the `meera`
   command), `meera_hook.py` (hook client), `meera_island.py` (Tk island).
   Platform differences in `meera.py` sit behind `IS_WINDOWS`.
