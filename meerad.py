@@ -831,6 +831,42 @@ SETTINGS = {
 }
 
 
+# Changing any of these makes every cached clip stale
+VOICE_KEYS = {"name", "engine", "edge_voice", "edge_rate", "preset", "robot_mix",
+              "intro_gain", "stop_lines", "permission_lines",
+              "permission_repeat_lines", "plan_lines"}
+_prewarm_timer = None
+_prewarm_lock = threading.Lock()
+
+
+def prewarm_soon():
+    """Render the phrases of every open session in the new voice, so the
+    next announcement does not have to fall back to the system voice."""
+    global _prewarm_timer
+
+    def go():
+        if not _prewarm_lock.acquire(blocking=False):
+            return
+        try:
+            config = load_config()
+            registry = MeeraHandler.registry
+            sessions = registry.get_all() if registry else {}
+            if isinstance(sessions, dict):
+                sessions = list(sessions.values())
+            for cwd in sorted({s.get("cwd", "") for s in sessions if s.get("cwd")}):
+                do_prewarm(cwd, config)
+        except Exception as e:
+            daemon_log(f"Prewarm after settings change failed: {e}")
+        finally:
+            _prewarm_lock.release()
+
+    if _prewarm_timer:
+        _prewarm_timer.cancel()
+    _prewarm_timer = threading.Timer(3, go)   # wait for the sliders to settle
+    _prewarm_timer.daemon = True
+    _prewarm_timer.start()
+
+
 def _meera_cli(*args):
     """Command line for the meera command on this OS."""
     if IS_WINDOWS:
@@ -914,6 +950,8 @@ def control_set_config(body):
         if key != "mode":
             set_user_config(key, value)
     daemon_log(f"Control: saved {', '.join(clean) or 'nothing'}")
+    if VOICE_KEYS & set(clean):
+        prewarm_soon()
     if "mode" in clean:
         set_user_config("mode", clean["mode"])
         # The meera command also starts or stops the island (may build it)

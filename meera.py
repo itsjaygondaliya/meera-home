@@ -676,28 +676,40 @@ def _render_voice(message, config, deadline, tmp_dir):
     body_mp3 = os.path.join(tmp_dir, "body.mp3")
     voice_mp3 = os.path.join(tmp_dir, "voice.mp3")
 
-    # 1. Render head
-    proc = _run(
-        [*EDGE_CMD, "--voice", edge_voice,
-         f"--rate={head_rate_cfg}", f"--pitch={head_pitch}",
-         "--text", head_text, "--write-media", head_mp3],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        timeout=_remaining(),
-    )
-    if proc.returncode != 0:
-        log(f"Pipeline: head render failed (exit {proc.returncode})")
-        return None
+    # 1+2. Render head and body at the same time (each is a network call)
+    budget = _remaining()
+    codes = {}
 
-    # 2. Render body
-    proc = _run(
-        [*EDGE_CMD, "--voice", edge_voice, f"--rate={edge_rate}",
-         "--text", body_text, "--write-media", body_mp3],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        timeout=_remaining(),
-    )
-    if proc.returncode != 0:
-        log(f"Pipeline: body render failed (exit {proc.returncode})")
-        return None
+    def _tts(part, text, extra):
+        try:
+            codes[part] = _run(
+                [*EDGE_CMD, "--voice", edge_voice, *extra,
+                 "--text", text, "--write-media",
+                 head_mp3 if part == "head" else body_mp3],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=budget,
+            ).returncode
+        except subprocess.TimeoutExpired:
+            codes[part] = "timeout"
+        except OSError:
+            codes[part] = "error"
+
+    jobs = [
+        threading.Thread(target=_tts, daemon=True, args=(
+            "head", head_text, [f"--rate={head_rate_cfg}", f"--pitch={head_pitch}"])),
+        threading.Thread(target=_tts, daemon=True, args=(
+            "body", body_text, [f"--rate={edge_rate}"])),
+    ]
+    for job in jobs:
+        job.start()
+    for job in jobs:
+        job.join()
+    if "timeout" in codes.values():
+        raise subprocess.TimeoutExpired("edge-tts", budget)
+    for part in ("head", "body"):
+        if codes.get(part) != 0:
+            log(f"Pipeline: {part} render failed (exit {codes.get(part)})")
+            return None
 
     if not (os.path.exists(head_mp3) and os.path.getsize(head_mp3) > 0 and
             os.path.exists(body_mp3) and os.path.getsize(body_mp3) > 0):
@@ -776,6 +788,9 @@ def _edge_render_pipeline(message, event, config, deadline, tmp_dir):
 
 EDGE_DOWN_PATH = os.path.join(TMP, "meera_edge_down")
 EDGE_COOLDOWN_S = 15 * 60
+# How long an announcement waits for the neural voice before the system voice
+# takes over (the neural clip is then cached in the background for next time)
+EDGE_WAIT_S = 4.5
 
 
 def _edge_is_down():
@@ -796,7 +811,7 @@ def _mark_edge_down():
 
 
 def render_edge(message, event, config):
-    """Try edge-tts pipeline with 3s hard cap. On timeout, spawn bg-render and return None."""
+    """Try edge-tts pipeline with a hard cap. On timeout, spawn bg-render and return None."""
     key = compute_cache_key(message, event, config)
     os.makedirs(CACHE_DIR, exist_ok=True)
     cached = os.path.join(CACHE_DIR, f"{key}.mp3")
@@ -811,7 +826,7 @@ def render_edge(message, event, config):
     if _edge_is_down():
         return None
 
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + EDGE_WAIT_S
     tmp_dir = os.path.join(CACHE_DIR, f"tmp.{os.getpid()}")
 
     try:
@@ -823,7 +838,7 @@ def render_edge(message, event, config):
         _mark_edge_down()
         return None
     except subprocess.TimeoutExpired:
-        log("Edge render >3s, using say, caching in background")
+        log(f"Edge render >{EDGE_WAIT_S}s, using say, caching in background")
         _spawn_detached([sys.executable, os.path.abspath(__file__),
                          "--bg-render", event, message])
         return None

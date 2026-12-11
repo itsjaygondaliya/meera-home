@@ -740,7 +740,9 @@
       fill(system, control.voices && control.voices.system, cfg.voice);
       neural.addEventListener("change", function () { save("edge_voice", neural.value, true); });
       system.addEventListener("change", function () { save("voice", system.value, true); });
-      voiceRows.push(field("Neural voice", neural, control.voices ? null : "Loading the voice list…"));
+      voiceRows.push(field("Neural voice", neural, control.voices
+        ? "A voice reads the phrases in its own accent. For another language, also rewrite the phrases under What MEERA says."
+        : "Loading the voice list…"));
       var pct = parseInt(cfg.edge_rate, 10) || 0;
       var speed = el("input", { type: "range", min: "-50", max: "100", step: "5" });
       speed.value = pct;
@@ -749,7 +751,8 @@
         var v = Number(speed.value), s = (v >= 0 ? "+" : "") + v + "%";
         speedOut.textContent = s; save("edge_rate", s);
       });
-      voiceRows.push(field("Neural speed", el("span", { class: "range" }, [speed, speedOut])));
+      voiceRows.push(field("Neural speed", el("span", { class: "range" }, [speed, speedOut]),
+        "Used when Voice effect is None. Sage and Golem keep their own calm pace."));
       voiceRows.push(field("System voice", system));
       voiceRows.push(slider("rate", "System speed", 120, 320, 5, function (v) { return v + " wpm"; }));
       voiceRows.push(field("Voice effect", choice("preset", [["sage", "Sage"], ["golem", "Golem"], ["none", "None"]])));
