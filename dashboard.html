@@ -565,7 +565,8 @@
   var EVENT_LABEL = { stop: "A task finishes", permission: "Approval is needed",
                       plan: "A plan is ready", compact: "A chat is compacting" };
   var LINE_SETS = [["stop_lines", "When a task finishes"], ["permission_lines", "When approval is needed"],
-                   ["permission_repeat_lines", "When the same project asks again"], ["plan_lines", "When a plan is ready"]];
+                   ["permission_repeat_lines", "When the same project asks again"], ["plan_lines", "When a plan is ready"],
+                   ["compact_lines", "When a chat is compacting"], ["greeting_lines", "Greeting (the meera command)"]];
   var control = { data: null, voices: null, error: false, note: "", noteBad: false, timers: {} };
 
   function postJSON(path, body) {

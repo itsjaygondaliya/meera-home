@@ -124,7 +124,7 @@ Tick the ones you want and press **Archive selected**. MEERA copies an instructi
 - **Voice**: your name, neural or system voice, which voice, speed, effect and its strength.
 - **Loudness**: system volume while speaking, voice and chime loudness, music level while speaking.
 - **Quiet times**: quiet hours, and projects MEERA should not speak for. Silenced notifications still land in History.
-- **What MEERA says**: the phrases for each kind of notification, one per line.
+- **What MEERA says**: the phrases for each kind of notification and the greeting, one per line. Write them in any language.
 - **Maintenance**: clear the voice cache (also retries the neural voice), restart the island or MEERA, clear history, reset all settings.
 
 Settings are saved to `~/.meera/config.json`. The page only works from this computer and needs your token, like the rest of the dashboard.

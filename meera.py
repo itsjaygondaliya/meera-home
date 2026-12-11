@@ -396,10 +396,6 @@ def pick_message(event, name, project, config):
     effective_event is e.g. "permission_repeat" when inside the repeat window,
     or just "permission" otherwise. The caller uses it for sfx selection.
     """
-    # Greeting and compact have no variety lines
-    if event == "greeting":
-        return format_message("greeting", name, project, config), "greeting"
-
     lines_key = f"{event}_lines"
     lines_templates = config.get(lines_key)
 
@@ -1337,7 +1333,7 @@ def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "--greet":
         config = load_config()
         name = config.get("name", "Master")
-        message = format_message("greeting", name, "", config)
+        message, _ = pick_message("greeting", name, "", config)
         speak(message, "greeting", config)
         return
 

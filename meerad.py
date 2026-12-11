@@ -30,7 +30,7 @@ sys.path.insert(0, MEERA_DIR)
 
 from meera import (
     load_config, log, is_muted,
-    speak, pick_message, get_all_lines,
+    speak, pick_message, get_all_lines, format_message,
     render_edge_to_cache, voice_enabled, visual_enabled, SELF_PROJECT,
     should_speak, set_user_config, remove_user_config, in_quiet_hours,
     MEERA_DIR as _MEERA_DIR, CACHE_DIR, EDGE_TTS, EDGE_CMD, MUTE_PATH,
@@ -828,13 +828,16 @@ SETTINGS = {
     "permission_lines": _lines,
     "permission_repeat_lines": _lines,
     "plan_lines": _lines,
+    "compact_lines": _lines,
+    "greeting_lines": _lines,
 }
 
 
 # Changing any of these makes every cached clip stale
 VOICE_KEYS = {"name", "engine", "edge_voice", "edge_rate", "preset", "robot_mix",
               "intro_gain", "stop_lines", "permission_lines",
-              "permission_repeat_lines", "plan_lines"}
+              "permission_repeat_lines", "plan_lines", "compact_lines",
+              "greeting_lines"}
 _prewarm_timer = None
 _prewarm_lock = threading.Lock()
 
@@ -886,8 +889,14 @@ def _island_running():
 
 def control_state(start_time):
     config = load_config()
+    shown = {k: config.get(k) for k in SETTINGS}
+    for event in ("compact", "greeting"):
+        # Not set: show the built-in phrase so it can be edited
+        if not shown.get(f"{event}_lines"):
+            shown[f"{event}_lines"] = [
+                format_message(event, "{name}", "{project}", config)]
     return {
-        "config": {k: config.get(k) for k in SETTINGS},
+        "config": shown,
         "muted": is_muted(),
         "quiet_now": in_quiet_hours(config),
         "status": {
