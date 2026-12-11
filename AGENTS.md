@@ -109,6 +109,13 @@ If something fails, read `meerad.log` and `meera.log` in the repo folder.
   `meera-codex-notify` - Codex bridge. `island/` - SwiftUI island app.
 - `dashboard.html` - history page served by the daemon; history is stored in
   `~/.meera/history.jsonl`. Render history data with `textContent` only.
+- Dashboard "Control": `GET /control`, `GET /control/voices`, `POST /control/config`
+  and `POST /control/action` in `meerad.py`. A setting must be listed in `SETTINGS`
+  with a validator before the page can change it. `should_speak()` in `meera.py`
+  is the one place that decides whether a notification is voiced (event switches,
+  muted projects, quiet hours); the daemon and the hook fallback both use it.
+- Browser requests are accepted only from the daemon's own origin and still need
+  the token. Do not loosen `_check_auth`.
 - `meera_chats.py` - read-only: finds desktop chats whose work is merged, for
   the dashboard's "Clear chats". It must never modify the Claude app's files.
 - Windows: `install_windows.py` (installer), `meera_cli.py` (the `meera`

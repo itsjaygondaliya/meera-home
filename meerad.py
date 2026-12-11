@@ -13,6 +13,7 @@ import queue
 import re
 import secrets
 import shutil
+import subprocess
 import signal
 import socketserver
 import sys
@@ -30,8 +31,10 @@ sys.path.insert(0, MEERA_DIR)
 from meera import (
     load_config, log, is_muted,
     speak, pick_message, get_all_lines,
-    render_edge_to_cache, voice_enabled, SELF_PROJECT,
-    MEERA_DIR as _MEERA_DIR, CACHE_DIR, EDGE_TTS,
+    render_edge_to_cache, voice_enabled, visual_enabled, SELF_PROJECT,
+    should_speak, set_user_config, remove_user_config, in_quiet_hours,
+    MEERA_DIR as _MEERA_DIR, CACHE_DIR, EDGE_TTS, EDGE_CMD, MUTE_PATH,
+    LINE_STATE_PATH, EDGE_DOWN_PATH, MODES, EVENTS, IS_WINDOWS, _run, _spawn_detached,
 )
 
 # ---------------------------------------------------------------------------
@@ -344,6 +347,14 @@ class History:
             f.writelines(lines)
         os.replace(tmp, HISTORY_PATH)
 
+    def clear(self):
+        with self._lock:
+            try:
+                open(HISTORY_PATH, "w").close()
+                os.chmod(HISTORY_PATH, 0o600)
+            except OSError as e:
+                daemon_log(f"History clear failed: {e}")
+
     def set_spoken(self, entry_id, text, spoken):
         """Append an update record: the line MEERA picked and whether it was voiced."""
         self._append({"update": entry_id, "text": text, "spoken": spoken})
@@ -583,10 +594,18 @@ class SpeechWorker:
         self._queue.put((session_id, event, project, config, entry_id))
         daemon_log(f"Speech queued: event={event}, project={project}")
 
+    def run_between(self, job):
+        """Run job on the speech thread, so it never overlaps an announcement."""
+        self._queue.put(job)
+
     def _worker(self):
         while True:
             try:
-                session_id, event, project, config, entry_id = self._queue.get()
+                job = self._queue.get()
+                if callable(job):
+                    job()
+                    continue
+                session_id, event, project, config, entry_id = job
                 self._do_speak(session_id, event, project, config, entry_id)
             except Exception as e:
                 daemon_log(f"Speech worker error: {e}")
@@ -601,11 +620,19 @@ class SpeechWorker:
             daemon_log(f"Speech skipped (own project): event={event}")
             return
 
+        voiced = voice_enabled(config) and (
+            session_id.startswith("dashboard-test") or
+            should_speak(event, project, config))
+        if not voiced and not visual_enabled(config):
+            daemon_log(f"Speech skipped (switched off for this event, project "
+                       f"or hour): event={event}, project={project}")
+            return
+
         name = config.get("name", "Master")
         message, effective_event = pick_message(event, name, project, config)
-        daemon_log(f"Speaking: {message} (event={effective_event})")
+        daemon_log(f"Speaking: {message} (event={effective_event}, voiced={voiced})")
         if self._history and entry_id:
-            self._history.set_spoken(entry_id, message, voice_enabled(config))
+            self._history.set_spoken(entry_id, message, voiced)
 
         # Broadcast speech_start
         if self._sse:
@@ -622,7 +649,7 @@ class SpeechWorker:
             })
 
         try:
-            if voice_enabled(config):
+            if voiced:
                 speak(message, effective_event, config)
             else:
                 # Visual-only mode: no audio, just hold the text on the island
@@ -708,6 +735,244 @@ def cleanup_loop(registry):
 
 
 # ---------------------------------------------------------------------------
+# Control (settings and actions for the dashboard)
+# ---------------------------------------------------------------------------
+def _num(lo, hi, integer=False):
+    def check(v):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise ValueError("must be a number")
+        if not lo <= v <= hi:
+            raise ValueError(f"must be between {lo} and {hi}")
+        return int(v) if integer else float(v)
+    return check
+
+
+def _text(max_len, pattern=None):
+    def check(v):
+        if not isinstance(v, str) or not v.strip() or len(v) > max_len:
+            raise ValueError(f"must be text of 1 to {max_len} characters")
+        if pattern and not re.fullmatch(pattern, v.strip()):
+            raise ValueError("has an unexpected format")
+        return v.strip()
+    return check
+
+
+def _choice(*options):
+    def check(v):
+        if v not in options:
+            raise ValueError("must be one of: " + ", ".join(options))
+        return v
+    return check
+
+
+def _lines(v):
+    if not isinstance(v, list) or not v or len(v) > 30:
+        raise ValueError("must be a list of 1 to 30 lines")
+    out = []
+    for line in v:
+        if not isinstance(line, str) or not line.strip() or len(line) > 200:
+            raise ValueError("each line must be 1 to 200 characters")
+        try:
+            line.format(name="x", project="y")
+        except (KeyError, IndexError, ValueError):
+            raise ValueError("lines may only use {name} and {project}")
+        out.append(line.strip())
+    return out
+
+
+def _events(v):
+    if not isinstance(v, dict):
+        raise ValueError("must be an object")
+    return {e: bool(v.get(e, True)) for e in EVENTS}
+
+
+def _projects(v):
+    if not isinstance(v, list) or len(v) > 200:
+        raise ValueError("must be a list")
+    return sorted({str(p)[:100] for p in v if str(p).strip()})
+
+
+def _quiet(v):
+    if not isinstance(v, dict):
+        raise ValueError("must be an object")
+    clock = _text(5, r"([01]\d|2[0-3]):[0-5]\d")
+    return {"enabled": bool(v.get("enabled")),
+            "start": clock(v.get("start", "22:00")),
+            "end": clock(v.get("end", "08:00"))}
+
+
+# Every setting the dashboard may change, with its validator.
+SETTINGS = {
+    "mode": _choice(*MODES),
+    "name": _text(40),
+    "engine": _choice("edge", "say"),
+    "edge_voice": _text(80, r"[A-Za-z]{2,3}-[A-Za-z0-9-]+"),
+    "edge_rate": _text(6, r"[+-]\d{1,3}%"),
+    "voice": _text(60),
+    "rate": _num(90, 400, integer=True),
+    "preset": _choice("sage", "golem", "none"),
+    "robot_mix": _num(0, 1),
+    "speech_volume": _num(0, 100, integer=True),
+    "gain": _num(0.2, 8),
+    "intro_gain": _num(0, 1),
+    "duck_percent": _num(1, 100, integer=True),
+    "repeat_window_s": _num(0, 3600, integer=True),
+    "visual_hold_s": _num(1, 30),
+    "windows_volume": _num(0, 100, integer=True),
+    "windows_rate": _num(-10, 10, integer=True),
+    "windows_voice": lambda v: str(v)[:80],
+    "speak_events": _events,
+    "muted_projects": _projects,
+    "quiet_hours": _quiet,
+    "stop_lines": _lines,
+    "permission_lines": _lines,
+    "permission_repeat_lines": _lines,
+    "plan_lines": _lines,
+}
+
+
+def _meera_cli(*args):
+    """Command line for the meera command on this OS."""
+    if IS_WINDOWS:
+        return [sys.executable, os.path.join(MEERA_DIR, "meera_cli.py"), *args]
+    return [os.path.join(MEERA_DIR, "meera"), *args]
+
+
+def _island_running():
+    try:
+        if IS_WINDOWS:
+            return os.path.exists(os.path.join(MEERA_STATE_DIR, "island.pid"))
+        return _run(["pgrep", "-f", "MeeraIsland.app/Contents/MacOS/MeeraIsland"],
+                    stdout=subprocess.DEVNULL, timeout=3).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def control_state(start_time):
+    config = load_config()
+    return {
+        "config": {k: config.get(k) for k in SETTINGS},
+        "muted": is_muted(),
+        "quiet_now": in_quiet_hours(config),
+        "status": {
+            "uptime": round(time.time() - start_time),
+            "platform": "windows" if IS_WINDOWS else "mac",
+            "edge_tts": bool(EDGE_TTS),
+            "ffmpeg": bool(shutil.which("ffmpeg")),
+            "nowplaying": bool(shutil.which("nowplaying-cli")),
+            "island_running": _island_running(),
+        },
+        "events": list(EVENTS),
+    }
+
+
+_voices_cache = {}
+
+
+def control_voices():
+    """Voices the user can pick: neural (edge-tts) and the system's own."""
+    if _voices_cache:
+        return _voices_cache
+    neural, system = [], []
+    if EDGE_TTS:
+        try:
+            out = _run([*EDGE_CMD, "--list-voices"], capture_output=True,
+                       text=True, timeout=25).stdout
+            for line in out.splitlines():
+                parts = line.split()
+                if parts and re.fullmatch(r"[a-z]{2,3}-[A-Za-z0-9]+-\w+", parts[0]):
+                    neural.append({"id": parts[0],
+                                   "gender": parts[1] if len(parts) > 1 else ""})
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if not IS_WINDOWS:
+        try:
+            out = _run(["say", "-v", "?"], capture_output=True, text=True,
+                       timeout=10).stdout
+            for line in out.splitlines():
+                m = re.match(r"^(.+?)\s{2,}([a-z]{2}_[A-Z0-9]{2,3})", line)
+                if m:
+                    system.append({"id": m.group(1).strip(), "lang": m.group(2)})
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if neural or system:
+        _voices_cache.update({"neural": neural, "system": system})
+    return {"neural": neural, "system": system}
+
+
+def control_set_config(body):
+    """Validate and save settings to ~/.meera/config.json."""
+    clean = {}
+    for key, value in body.items():
+        if key not in SETTINGS:
+            raise ValueError(f"Unknown setting: {key}")
+        try:
+            clean[key] = SETTINGS[key](value)
+        except ValueError as e:
+            raise ValueError(f"{key} {e}")
+    for key, value in clean.items():
+        if key != "mode":
+            set_user_config(key, value)
+    daemon_log(f"Control: saved {', '.join(clean) or 'nothing'}")
+    if "mode" in clean:
+        set_user_config("mode", clean["mode"])
+        # The meera command also starts or stops the island (may build it)
+        def switch():
+            try:
+                _run(_meera_cli("mode", clean["mode"]), stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, timeout=600)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                daemon_log(f"Control: mode switch failed: {e}")
+        threading.Thread(target=switch, daemon=True, name="mode-switch").start()
+    return {"ok": True, "saved": list(clean)}
+
+
+def control_action(body, speech, history):
+    action = body.get("action")
+    if action == "mute":
+        open(MUTE_PATH, "w").close()
+    elif action == "unmute":
+        try:
+            os.remove(MUTE_PATH)
+        except FileNotFoundError:
+            pass
+    elif action == "test":
+        event = body.get("event") if body.get("event") in EVENTS else "stop"
+        speech.enqueue(f"dashboard-test-{time.time()}", event, "demo project",
+                       load_config())
+    elif action == "cache-clear":
+        def wipe():
+            # Also forget that the neural voice was failing, so it is retried
+            shutil.rmtree(CACHE_DIR, ignore_errors=True)
+            for path in (LINE_STATE_PATH, EDGE_DOWN_PATH):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+        speech.run_between(wipe)
+    elif action in ("island-restart", "island-hide", "island-stop"):
+        _spawn_detached(_meera_cli("island", action.split("-", 1)[1]))
+    elif action == "daemon-restart":
+        if IS_WINDOWS:
+            _spawn_detached(_meera_cli("daemon", "restart"))
+        else:
+            _spawn_detached(["launchctl", "kickstart", "-k",
+                             f"gui/{os.getuid()}/com.meera.meerad"])
+    elif action == "history-clear":
+        history.clear()
+    elif action == "reset":
+        keys = body.get("keys")
+        if keys is not None and not (isinstance(keys, list) and
+                                     all(k in SETTINGS for k in keys)):
+            raise ValueError("keys must be a list of setting names")
+        remove_user_config(keys)
+    else:
+        raise ValueError("Unknown action")
+    daemon_log(f"Control: action {action}")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
 # HTTP handler
 # ---------------------------------------------------------------------------
 class MeeraHandler(http.server.BaseHTTPRequestHandler):
@@ -722,8 +987,11 @@ class MeeraHandler(http.server.BaseHTTPRequestHandler):
         daemon_log(f"HTTP {args[0] if args else fmt}")
 
     def _check_auth(self):
-        if self.headers.get("Origin"):
-            self.send_error(403, "Origin header not allowed")
+        origin = self.headers.get("Origin")
+        if origin and origin not in (f"http://127.0.0.1:{BIND_PORT}",
+                                     f"http://localhost:{BIND_PORT}"):
+            # Only MEERA's own dashboard page may call from a browser
+            self.send_error(403, "Origin not allowed")
             return False
         token = self.headers.get("X-Meera-Token", "")
         if token != self.auth_token:
@@ -782,6 +1050,14 @@ class MeeraHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(self.history.read(limit, include_imported=older))
             return
 
+        if parsed.path == "/control":
+            self._send_json(control_state(self.start_time))
+            return
+
+        if parsed.path == "/control/voices":
+            self._send_json(control_voices())
+            return
+
         if parsed.path == "/chats/ready":
             # Read-only report of chats whose work is merged (see meera_chats.py)
             import meera_chats
@@ -815,6 +1091,26 @@ class MeeraHandler(http.server.BaseHTTPRequestHandler):
 
         if self.path == "/hook":
             self._handle_hook()
+            return
+
+        if self.path in ("/control/config", "/control/action"):
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("expected an object")
+            except (ValueError, TypeError) as e:
+                self.send_error(400, f"Invalid JSON: {e}")
+                return
+            try:
+                if self.path == "/control/config":
+                    result = control_set_config(body)
+                else:
+                    result = control_action(body, self.speech, self.history)
+            except ValueError as e:
+                self._send_json({"ok": False, "error": str(e)}, status=400)
+                return
+            self._send_json(result)
             return
 
         self.send_error(404, "Not found")

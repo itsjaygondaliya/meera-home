@@ -158,6 +158,55 @@ def visual_enabled(config):
     return config.get("mode", "both") != "voice"
 
 
+EVENTS = ("stop", "permission", "plan", "compact")
+
+
+def in_quiet_hours(config, now=None):
+    """True inside the configured quiet hours ({"start": "22:00", "end": "08:00"})."""
+    quiet = config.get("quiet_hours") or {}
+    if not isinstance(quiet, dict) or not quiet.get("enabled"):
+        return False
+    try:
+        sh, sm = [int(x) for x in str(quiet.get("start", "")).split(":")]
+        eh, em = [int(x) for x in str(quiet.get("end", "")).split(":")]
+    except ValueError:
+        return False
+    now = now or datetime.now()
+    cur, start, end = now.hour * 60 + now.minute, sh * 60 + sm, eh * 60 + em
+    if start == end:
+        return False
+    if start < end:
+        return start <= cur < end
+    return cur >= start or cur < end      # range crosses midnight
+
+
+def should_speak(event, project, config):
+    """Per-notification voice gate: event switches, muted projects, quiet hours."""
+    switches = config.get("speak_events") or {}
+    if isinstance(switches, dict) and switches.get(event) is False:
+        return False
+    muted = config.get("muted_projects") or []
+    if isinstance(muted, list) and project in muted:
+        return False
+    return not in_quiet_hours(config)
+
+
+def remove_user_config(keys=None):
+    """Drop personal overrides (all of them, or just the given keys)."""
+    data = _read_json(USER_CONFIG_PATH)
+    if keys is None:
+        data = {k: v for k, v in data.items() if k in ("mode", "name")}
+    else:
+        for k in keys:
+            data.pop(k, None)
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    tmp = USER_CONFIG_PATH + f".{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, USER_CONFIG_PATH)
+
+
 def set_user_config(key, value):
     """Persist one setting to ~/.meera/config.json."""
     os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
@@ -1328,6 +1377,9 @@ def main():
     elif hook_event == "PreCompact":
         event = "compact"
     else:
+        sys.exit(0)
+
+    if not should_speak(event, project, config):
         sys.exit(0)
 
     message, effective_event = pick_message(event, name, project, config)

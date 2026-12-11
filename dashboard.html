@@ -93,6 +93,38 @@
   .clear .nr span { color: var(--muted); }
   .clear .done { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 14px; }
   .clear textarea { width: 100%; height: 150px; margin-top: 8px; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--text); background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .top { flex-wrap: wrap; }
+  .top #tabs { margin-left: auto; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--panel); flex: none; }
+  .seg button { font: inherit; color: var(--muted); background: none; border: 0; border-left: 1px solid var(--line); padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+  .seg button:first-child { border-left: 0; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 600; }
+  @media (prefers-color-scheme: dark) { .seg button[aria-pressed="true"] { color: #111; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 12px; }
+  .card h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .card .hint { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+  .card.now { margin-top: 18px; }
+  .card .facts { margin: 0 0 10px; overflow-wrap: anywhere; }
+  .card .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .card input[type="text"], .card input[type="time"], .card select, .card textarea {
+    font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; max-width: 100%; }
+  .card textarea { width: 100%; resize: vertical; font-size: 14px; }
+  .field { display: grid; grid-template-columns: 210px 1fr; gap: 4px 14px; align-items: center; padding: 6px 0; }
+  .field .hint { grid-column: 2; margin: 0; }
+  .field:has(textarea) { grid-template-columns: 1fr; }
+  .lab { font-weight: 550; margin: 10px 0 4px; }
+  .field .lab { margin: 0; }
+  .range { display: flex; align-items: center; gap: 10px; }
+  .range input { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .val { min-width: 62px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .switch { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+  .switch input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 14px; }
+  .chips span { overflow-wrap: anywhere; }
+  .ctl-note { color: var(--stop); font-size: 13px; margin-left: auto; }
+  .ctl-note.bad { color: #e0483d; }
+  .btn.danger { border-color: #e0483d; color: #e0483d; }
+  @media (max-width: 560px) { .field { grid-template-columns: 1fr; } .field .hint { grid-column: 1; } .top #tabs { order: 2; margin-left: auto; } }
   .empty { text-align: center; color: var(--muted); padding: 60px 10px; }
   .empty code { background: var(--code-bg); padding: 2px 6px; border-radius: 5px; }
   .foot { text-align: center; margin-top: 24px; }
@@ -109,7 +141,11 @@
     <h1>MEERA</h1>
     <input type="search" id="search" placeholder="Search" aria-label="Search history">
     <select id="chat" aria-label="Chat"><option value="">All chats</option></select>
-    <button id="clear-btn" class="btn" type="button">Clear chats</button>
+    <div class="seg" id="tabs" role="group" aria-label="View">
+      <button type="button" data-view="history" aria-pressed="true">History</button>
+      <button type="button" data-view="clear" aria-pressed="false">Clear chats</button>
+      <button type="button" data-view="control" aria-pressed="false">Control</button>
+    </div>
   </div>
 
   <div id="history-view">
@@ -118,6 +154,7 @@
     <div class="foot" id="foot"></div>
   </div>
   <div id="clear-view" hidden></div>
+  <div id="control-view" hidden></div>
 </div>
 
 <script>
@@ -428,7 +465,6 @@
     var view = document.getElementById("clear-view");
     document.getElementById("history-view").hidden = clear.open;
     view.hidden = !clear.open;
-    document.getElementById("clear-btn").textContent = clear.open ? "Back to history" : "Clear chats";
     view.textContent = "";
     if (!clear.open) return;
 
@@ -525,9 +561,309 @@
     }).catch(function () { clear.error = true; renderClear(); });
   }
 
-  document.getElementById("clear-btn").addEventListener("click", function () {
-    clear.open = !clear.open;
-    if (clear.open) loadClear(); else renderClear();
+  // ---- Control: every MEERA setting and action ----
+  var EVENT_LABEL = { stop: "A task finishes", permission: "Approval is needed",
+                      plan: "A plan is ready", compact: "A chat is compacting" };
+  var LINE_SETS = [["stop_lines", "When a task finishes"], ["permission_lines", "When approval is needed"],
+                   ["permission_repeat_lines", "When the same project asks again"], ["plan_lines", "When a plan is ready"]];
+  var control = { data: null, voices: null, error: false, note: "", noteBad: false, timers: {} };
+
+  function postJSON(path, body) {
+    return fetch(path, { method: "POST", cache: "no-store",
+      headers: { "X-Meera-Token": token, "Content-Type": "application/json" },
+      body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) {
+        if (!r.ok || j.ok === false) throw new Error(j.error || r.status);
+        return j;
+      }); });
+  }
+
+  function setNote(text, bad) {
+    control.note = text; control.noteBad = !!bad;
+    var n = document.getElementById("ctl-note");
+    if (n) { n.textContent = text; n.className = "ctl-note" + (bad ? " bad" : ""); }
+  }
+
+  // Save one setting a moment after the last change to it.
+  function save(key, value, now) {
+    control.data.config[key] = value;
+    clearTimeout(control.timers[key]);
+    setNote("Saving…");
+    control.timers[key] = setTimeout(function () {
+      var body = {}; body[key] = value;
+      postJSON("/control/config", body).then(function () {
+        setNote("Saved");
+        if (key === "mode") setTimeout(loadControl, 2500);
+      }).catch(function (e) { setNote("Not saved: " + e.message, true); });
+    }, now ? 0 : 450);
+  }
+
+  function act(action, extra, done) {
+    var body = { action: action };
+    for (var k in extra || {}) body[k] = extra[k];
+    return postJSON("/control/action", body).then(function () {
+      setNote(done || "Done");
+    }).catch(function (e) { setNote("Failed: " + e.message, true); });
+  }
+
+  function card(title, hint, children) {
+    return el("section", { class: "card" }, [
+      el("h3", { text: title }), hint ? el("p", { class: "hint", text: hint }) : null
+    ].concat(children));
+  }
+
+  function field(label, control_, hint) {
+    return el("label", { class: "field" }, [
+      el("span", { class: "lab", text: label }), control_,
+      hint ? el("span", { class: "hint", text: hint }) : null
+    ]);
+  }
+
+  function slider(key, label, min, max, step, show, hint) {
+    var cfg = control.data.config;
+    var input = el("input", { type: "range", min: min, max: max, step: step });
+    input.value = cfg[key] == null ? min : cfg[key];
+    var out = el("span", { class: "val", text: show(Number(input.value)) });
+    input.addEventListener("input", function () {
+      out.textContent = show(Number(input.value));
+      save(key, Number(input.value));
+    });
+    return field(label, el("span", { class: "range" }, [input, out]), hint);
+  }
+
+  function toggle(checked, label, onChange) {
+    var cb = el("input", { type: "checkbox" });
+    cb.checked = checked;
+    cb.addEventListener("change", function () { onChange(cb.checked); });
+    return el("label", { class: "switch" }, [cb, el("span", { text: label })]);
+  }
+
+  function choice(key, options) {
+    var cfg = control.data.config;
+    var box = el("div", { class: "seg", role: "group" });
+    options.forEach(function (o) {
+      var b = el("button", { type: "button", text: o[1], "aria-pressed": String(cfg[key] === o[0]) });
+      b.addEventListener("click", function () {
+        Array.prototype.forEach.call(box.children, function (c) { c.setAttribute("aria-pressed", "false"); });
+        b.setAttribute("aria-pressed", "true");
+        save(key, o[0], true);
+      });
+      box.appendChild(b);
+    });
+    return box;
+  }
+
+  // A button that asks once more before doing something that cannot be undone.
+  function sure(label, onGo) {
+    var b = el("button", { class: "btn", type: "button", text: label });
+    var armed = null;
+    b.addEventListener("click", function () {
+      if (armed) { clearTimeout(armed); armed = null; b.textContent = label; b.classList.remove("danger"); onGo(); return; }
+      b.textContent = "Click again to confirm"; b.classList.add("danger");
+      armed = setTimeout(function () { armed = null; b.textContent = label; b.classList.remove("danger"); }, 4000);
+    });
+    return b;
+  }
+
+  function duration(s) {
+    if (s < 90) return "just started";
+    var m = Math.round(s / 60);
+    if (m < 60) return m + " min";
+    var h = Math.floor(m / 60);
+    return h < 48 ? h + " h " + (m % 60) + " min" : Math.floor(h / 24) + " days";
+  }
+
+  function renderControl() {
+    var view = document.getElementById("control-view");
+    view.textContent = "";
+    if (control.error) { view.appendChild(el("p", { class: "empty", text: "Could not read the settings from the daemon." })); return; }
+    if (!control.data) { view.appendChild(el("p", { class: "empty", text: "Loading settings." })); return; }
+    var d = control.data, cfg = d.config, st = d.status, win = st.platform === "windows";
+
+    // -- Now --
+    var muteBtn = el("button", { class: "btn primary", type: "button", text: d.muted ? "Unmute" : "Mute" });
+    muteBtn.addEventListener("click", function () {
+      act(d.muted ? "unmute" : "mute", null, d.muted ? "Unmuted" : "Muted").then(loadControl);
+    });
+    var testWhat = el("select", { "aria-label": "Test notification" });
+    d.events.forEach(function (e) { testWhat.appendChild(el("option", { value: e, text: EVENT_LABEL[e] })); });
+    var testBtn = el("button", { class: "btn", type: "button", text: "Test" });
+    testBtn.addEventListener("click", function () { act("test", { event: testWhat.value }, "Test sent"); });
+    var facts = [
+      d.muted ? "Muted" : (d.quiet_now ? "In quiet hours" : "Listening"),
+      "running for " + duration(st.uptime),
+      st.edge_tts ? "neural voice ready" : "neural voice not installed (using the system voice)",
+      st.ffmpeg ? "sound effects ready" : "ffmpeg not installed (no sound effects)",
+      "island " + (st.island_running ? "on" : "off")
+    ];
+    view.appendChild(el("section", { class: "card now" }, [
+      el("p", { class: "facts", text: facts.join(" · ") }),
+      el("div", { class: "bar" }, [muteBtn, testWhat, testBtn,
+        el("span", { id: "ctl-note", class: "ctl-note" + (control.noteBad ? " bad" : ""), text: control.note, role: "status" })])
+    ]));
+
+    // -- How --
+    view.appendChild(card("How to notify", "The island is the strip at the top of the screen.", [
+      choice("mode", [["both", "Island + voice"], ["voice", "Voice only"], ["visual", "Island only"]])
+    ]));
+
+    // -- What --
+    var events = cfg.speak_events || {};
+    view.appendChild(card("Speak when", "Switched-off events still show in History and on the island.",
+      d.events.map(function (e) {
+        return toggle(events[e] !== false, EVENT_LABEL[e], function (on) {
+          var next = {}; d.events.forEach(function (x) { next[x] = (cfg.speak_events || {})[x] !== false; });
+          next[e] = on; save("speak_events", next, true);
+        });
+      })));
+
+    // -- Voice --
+    var name = el("input", { type: "text", maxlength: "40" });
+    name.value = cfg.name || "";
+    name.addEventListener("input", function () { if (name.value.trim()) save("name", name.value.trim()); });
+    var voiceRows = [field("MEERA calls you", name)];
+    if (!win) {
+      voiceRows.push(field("Voice type", choice("engine", [["edge", "Neural (online)"], ["say", "System (offline)"]]),
+        "Neural needs internet. MEERA falls back to the system voice when it is unreachable."));
+      var neural = el("select", {}), system = el("select", {});
+      var fill = function (sel, list, current) {
+        sel.textContent = "";
+        var seen = false;
+        (list || []).forEach(function (v) {
+          var o = el("option", { value: v.id, text: v.id + (v.gender ? " · " + v.gender : "") + (v.lang ? " · " + v.lang : "") });
+          if (v.id === current) { o.selected = true; seen = true; }
+          sel.appendChild(o);
+        });
+        if (!seen && current) { var o = el("option", { value: current, text: current }); o.selected = true; sel.insertBefore(o, sel.firstChild); }
+      };
+      fill(neural, control.voices && control.voices.neural, cfg.edge_voice);
+      fill(system, control.voices && control.voices.system, cfg.voice);
+      neural.addEventListener("change", function () { save("edge_voice", neural.value, true); });
+      system.addEventListener("change", function () { save("voice", system.value, true); });
+      voiceRows.push(field("Neural voice", neural, control.voices ? null : "Loading the voice list…"));
+      var pct = parseInt(cfg.edge_rate, 10) || 0;
+      var speed = el("input", { type: "range", min: "-50", max: "100", step: "5" });
+      speed.value = pct;
+      var speedOut = el("span", { class: "val", text: (pct >= 0 ? "+" : "") + pct + "%" });
+      speed.addEventListener("input", function () {
+        var v = Number(speed.value), s = (v >= 0 ? "+" : "") + v + "%";
+        speedOut.textContent = s; save("edge_rate", s);
+      });
+      voiceRows.push(field("Neural speed", el("span", { class: "range" }, [speed, speedOut])));
+      voiceRows.push(field("System voice", system));
+      voiceRows.push(slider("rate", "System speed", 120, 320, 5, function (v) { return v + " wpm"; }));
+      voiceRows.push(field("Voice effect", choice("preset", [["sage", "Sage"], ["golem", "Golem"], ["none", "None"]])));
+      voiceRows.push(slider("robot_mix", "Effect strength", 0, 1, 0.05, function (v) { return Math.round(v * 100) + "%"; }));
+    } else {
+      voiceRows.push(slider("windows_rate", "Speed", -10, 10, 1, function (v) { return (v > 0 ? "+" : "") + v; }));
+    }
+    view.appendChild(card("Voice", null, voiceRows));
+
+    // -- Loudness --
+    var loud = win
+      ? [slider("windows_volume", "Voice volume", 0, 100, 5, function (v) { return v + "%"; })]
+      : [slider("speech_volume", "Mac volume while speaking", 0, 100, 1, function (v) { return v + "%"; },
+           "Your volume is put back afterwards."),
+         slider("gain", "Voice loudness", 0.2, 8, 0.1, function (v) { return v.toFixed(1) + "×"; }),
+         slider("intro_gain", "Chime loudness", 0, 1, 0.01, function (v) { return Math.round(v * 100) + "%"; }),
+         slider("duck_percent", "Music level while speaking", 1, 100, 1, function (v) { return v + "%"; })];
+    view.appendChild(card("Loudness", null, loud));
+
+    // -- Quiet --
+    var q = cfg.quiet_hours || { enabled: false, start: "22:00", end: "08:00" };
+    var qs = el("input", { type: "time" }), qe = el("input", { type: "time" });
+    qs.value = q.start || "22:00"; qe.value = q.end || "08:00";
+    var qOn = { checked: !!q.enabled };
+    var saveQuiet = function () {
+      if (qs.value && qe.value) save("quiet_hours", { enabled: qOn.checked, start: qs.value, end: qe.value }, true);
+    };
+    qs.addEventListener("change", saveQuiet); qe.addEventListener("change", saveQuiet);
+    var muted = (cfg.muted_projects || []).slice();
+    var known = {};
+    state.entries.forEach(function (e) { if (e.project) known[e.project] = true; });
+    muted.forEach(function (p) { known[p] = true; });
+    var projBox = el("div", { class: "chips" }, Object.keys(known).sort().map(function (p) {
+      return toggle(muted.indexOf(p) < 0, p, function (on) {
+        var i = muted.indexOf(p);
+        if (on && i >= 0) muted.splice(i, 1);
+        if (!on && i < 0) muted.push(p);
+        save("muted_projects", muted.slice(), true);
+      });
+    }));
+    view.appendChild(card("Quiet times", "MEERA stays silent but keeps recording to History.", [
+      el("div", { class: "bar" }, [
+        toggle(!!q.enabled, "Quiet hours from", function (on) { qOn.checked = on; saveQuiet(); }), qs,
+        el("span", { text: "to" }), qe]),
+      el("p", { class: "lab", text: "Projects MEERA speaks for" }),
+      Object.keys(known).length ? projBox : el("p", { class: "hint", text: "Projects appear here once MEERA has reported on them." })
+    ]));
+
+    // -- Phrases --
+    var phraseRows = LINE_SETS.map(function (set) {
+      var ta = el("textarea", { rows: "5", spellcheck: "false" });
+      ta.value = (cfg[set[0]] || []).join("\n");
+      ta.addEventListener("input", function () {
+        var lines = ta.value.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
+        if (lines.length) save(set[0], lines);
+      });
+      return field(set[1], ta);
+    });
+    var resetLines = el("button", { class: "link", type: "button", text: "Restore the original phrases" });
+    resetLines.addEventListener("click", function () {
+      act("reset", { keys: LINE_SETS.map(function (s) { return s[0]; }) }, "Phrases restored").then(loadControl);
+    });
+    view.appendChild(card("What MEERA says", "One phrase per line; MEERA picks one each time. " +
+      "{name} is you, {project} is the project.", phraseRows.concat([resetLines])));
+
+    // -- Timing --
+    view.appendChild(card("Timing", null, [
+      slider("repeat_window_s", "Shorter phrase when the same project asks again within", 0, 600, 10,
+        function (v) { return v ? v + " s" : "off"; }),
+      slider("visual_hold_s", "Island-only mode shows each notice for", 1, 15, 1, function (v) { return v + " s"; })
+    ]));
+
+    // -- Maintenance --
+    var b = function (label, fn) { var x = el("button", { class: "btn", type: "button", text: label }); x.addEventListener("click", fn); return x; };
+    view.appendChild(card("Maintenance", null, [el("div", { class: "bar" }, [
+      b("Clear voice cache", function () { act("cache-clear", null, "Voice cache cleared"); }),
+      cfg.mode === "voice" ? null : b("Restart island", function () { act("island-restart", null, "Island restarting").then(function () { setTimeout(loadControl, 3000); }); }),
+      b("Restart MEERA", function () { act("daemon-restart", null, "Restarting…").then(function () { setTimeout(loadControl, 4000); }); }),
+      sure("Clear history", function () { act("history-clear", null, "History cleared").then(refresh); }),
+      sure("Reset all settings", function () { act("reset", null, "Settings reset (name and mode kept)").then(loadControl); })
+    ])]));
+  }
+
+  function loadControl() {
+    getJSON("/control").then(function (data) {
+      control.data = data; control.error = false;
+      if (view === "control") renderControl();
+    }).catch(function () { control.error = true; if (view === "control") renderControl(); });
+    if (!control.voices) {
+      getJSON("/control/voices").then(function (v) {
+        control.voices = v;
+        if (view === "control" && control.data) renderControl();
+      }).catch(function () {});
+    }
+  }
+
+  // ---- Tabs ----
+  var view = "history";
+  function showView(next) {
+    view = next;
+    clear.open = view === "clear";
+    document.getElementById("control-view").hidden = view !== "control";
+    document.getElementById("search").hidden = view !== "history";
+    document.getElementById("chat").hidden = view !== "history";
+    Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function (t) {
+      t.setAttribute("aria-pressed", String(t.getAttribute("data-view") === view));
+    });
+    renderClear();
+    if (view === "control") document.getElementById("history-view").hidden = true;
+    if (view === "clear") loadClear();
+    if (view === "control") { renderControl(); loadControl(); }
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function (t) {
+    t.addEventListener("click", function () { showView(t.getAttribute("data-view")); });
   });
 
   // First ever visit: do not flag the whole past as new.

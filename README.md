@@ -114,6 +114,21 @@ Each card is two lines; **Details** opens the full reply, your request and the a
 
 Tick the ones you want and press **Archive selected**. MEERA copies an instruction; paste it into any Claude chat and Claude archives them through the app, asking for your approval. MEERA itself only reads the chat list and git; it never archives or deletes anything, and archived chats can be restored from Claude's Archived list.
 
+### Control
+
+**Control** (top right) changes everything about MEERA without touching a config file. Changes save as you make them and apply to the next notification.
+
+- **Now**: mute or unmute, and play a test notification of any kind.
+- **How to notify**: island + voice, voice only, or island only.
+- **Speak when**: switch the voice off per kind of notification (finished, approval, plan, compacting).
+- **Voice**: your name, neural or system voice, which voice, speed, effect and its strength.
+- **Loudness**: system volume while speaking, voice and chime loudness, music level while speaking.
+- **Quiet times**: quiet hours, and projects MEERA should not speak for. Silenced notifications still land in History.
+- **What MEERA says**: the phrases for each kind of notification, one per line.
+- **Maintenance**: clear the voice cache (also retries the neural voice), restart the island or MEERA, clear history, reset all settings.
+
+Settings are saved to `~/.meera/config.json`. The page only works from this computer and needs your token, like the rest of the dashboard.
+
 History is kept only on your computer, in `~/.meera/history.jsonl` (your prompts and the agents' replies are stored there in plain text, readable only by you). Delete that file to clear it. Chat and actions are recorded from the moment you install this version; older notifications are recovered from the log without them. With Codex, entries have the prompt and reply but no action list.
 
 ## Commands
